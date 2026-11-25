@@ -78,3 +78,20 @@ async def test_honeypot_recon_traps():
         resp = await client.get("/.env")
         assert resp.status_code == 404
 
+
+@pytest.mark.asyncio
+async def test_honeypot_ignores_spoofed_xff_when_untrusted(monkeypatch):
+    monkeypatch.delenv("TRUSTED_PROXY_IPS", raising=False)
+    deception_settings.SIMULATED_DELAY_SEC = 0.0
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        resp = await client.post(
+            "/login",
+            data={"username": "admin", "password": "pw"},
+            headers={"x-forwarded-for": "203.0.113.250"},
+        )
+        assert resp.status_code == 401
+        assert "203.0.113.250" not in tracker.history
+        assert "127.0.0.1" in tracker.history
+

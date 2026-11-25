@@ -78,6 +78,7 @@ logger = logging.getLogger("prohori.api")
 _background_tasks: set[asyncio.Task[Any]] = set()
 # Dedup index: fingerprint -> (event_uuid, last_seen_monotonic)
 _recent_fingerprints: dict[str, tuple[UUID, float]] = {}
+_FP_LOCKS: list[asyncio.Lock] = [asyncio.Lock() for _ in range(64)]
 
 
 def _track_task(task: asyncio.Task[Any]) -> asyncio.Task[Any]:
@@ -516,111 +517,112 @@ async def ingest_event(
     scrubbed_details.setdefault("occurrence_count", 1)
     event_in.details = scrubbed_details
 
-    # Alert-storm deduplication within ALERT_DEDUP_WINDOW_SEC
+    # Alert-storm deduplication & persistence serialized per fingerprint shard (prevents concurrent race dupes)
     dedup_window = settings.ALERT_DEDUP_WINDOW_SEC
-    if dedup_window > 0 and analyst_payload is None:
-        now_mono = time.monotonic()
-        cached = _recent_fingerprints.get(fingerprint)
-        if cached and (now_mono - cached[1]) <= dedup_window:
-            prev_record = await db.get(EventRecord, cached[0])
-            if prev_record:
-                updated_details = dict(prev_record.details or {})
-                updated_details["occurrence_count"] = int(updated_details.get("occurrence_count", 1)) + 1
-                updated_details["deduplicated"] = True
-                updated_details["last_seen"] = datetime.now(UTC).isoformat()
-                prev_record.details = updated_details
-                await db.commit()
-                await db.refresh(prev_record)
-                _recent_fingerprints[fingerprint] = (prev_record.id, now_mono)
-                dedup_out = Event(
-                    id=prev_record.id,
-                    ts=prev_record.ts,
-                    source=EventSource(prev_record.source),
-                    severity=EventSeverity(prev_record.severity),
-                    type=prev_record.type,
-                    details=prev_record.details or {},
-                    analyst=prev_record.analyst,
+    fp_lock = _FP_LOCKS[int(fingerprint, 16) % len(_FP_LOCKS)]
+    async with fp_lock:
+        if dedup_window > 0 and analyst_payload is None:
+            now_mono = time.monotonic()
+            cached = _recent_fingerprints.get(fingerprint)
+            if cached and (now_mono - cached[1]) <= dedup_window:
+                prev_record = await db.get(EventRecord, cached[0])
+                if prev_record:
+                    updated_details = dict(prev_record.details or {})
+                    updated_details["occurrence_count"] = int(updated_details.get("occurrence_count", 1)) + 1
+                    updated_details["deduplicated"] = True
+                    updated_details["last_seen"] = datetime.now(UTC).isoformat()
+                    prev_record.details = updated_details
+                    await db.commit()
+                    await db.refresh(prev_record)
+                    _recent_fingerprints[fingerprint] = (prev_record.id, now_mono)
+                    dedup_out = Event(
+                        id=prev_record.id,
+                        ts=prev_record.ts,
+                        source=EventSource(prev_record.source),
+                        severity=EventSeverity(prev_record.severity),
+                        type=prev_record.type,
+                        details=prev_record.details or {},
+                        analyst=prev_record.analyst,
+                    )
+                    await ws_manager.broadcast({
+                        "type": "event_updated",
+                        "event": dedup_out.model_dump(mode="json")
+                    })
+                    return dedup_out
+                else:
+                    _recent_fingerprints.pop(fingerprint, None)
+
+        # Auto-run AI SOC Analyst triage on ingest if not already enriched
+        if analyst_payload is None and event_in.source != EventSource.ANALYST:
+            raw_event_dict = {
+                "source": event_in.source.value,
+                "severity": event_in.severity.value,
+                "type": event_in.type,
+                "details": scrubbed_details
+            }
+            is_neural_llm = not isinstance(triage_agent.provider, DeterministicOfflineProvider)
+
+            try:
+                # Immediate fast triage with deterministic RAG engine
+                active_fast_agent = deterministic_triage_agent if is_neural_llm else triage_agent
+                triage_result = await active_fast_agent.triage_event(raw_event_dict)
+                recommendations = response_advisor.recommend_actions(raw_event_dict)
+                triage_result["recommendations"] = recommendations
+                analyst_payload = triage_result
+
+                # Reconcile severity if analyst upgraded it
+                if triage_result.get("severity"):
+                    severity_val = triage_result["severity"]
+
+                if is_neural_llm:
+                    should_async_upgrade = True
+            except Exception as e:
+                logger.warning(f"Fast triage on ingest skipped due to error: {e}")
+
+        record = EventRecord(
+            id=event_in.id,
+            ts=event_in.ts,
+            source=event_in.source.value,
+            severity=severity_val,
+            type=event_in.type,
+            details=event_in.details,
+            analyst=analyst_payload
+        )
+
+        db.add(record)
+        await db.flush()
+
+        if analyst_payload is not None and event_in.source != EventSource.ANALYST:
+            try:
+                await record_audit_entry(
+                    session=db,
+                    action_type="AI_TRIAGE_PERFORMED",
+                    actor="AI_SOC_ANALYST",
+                    model_used=analyst_payload.get("provider", "deterministic-offline-rag"),
+                    verdict={
+                        "summary_en": analyst_payload.get("narrative_en"),
+                        "severity": severity_val,
+                        "mitre": analyst_payload.get("mitre_technique")
+                    },
+                    input_event_id=record.id,
+                    citations=analyst_payload.get("citations", []),
+                    human_approved=False,
+                    commit=False,
                 )
-                await ws_manager.broadcast({
-                    "type": "event_updated",
-                    "event": dedup_out.model_dump(mode="json")
-                })
-                return dedup_out
-            else:
-                _recent_fingerprints.pop(fingerprint, None)
+            except Exception as audit_err:
+                logger.warning(f"Failed to record audit entry: {audit_err}")
 
-    # Auto-run AI SOC Analyst triage on ingest if not already enriched
-    if analyst_payload is None and event_in.source != EventSource.ANALYST:
-        raw_event_dict = {
-            "source": event_in.source.value,
-            "severity": event_in.severity.value,
-            "type": event_in.type,
-            "details": scrubbed_details
-        }
-        is_neural_llm = not isinstance(triage_agent.provider, DeterministicOfflineProvider)
+        await db.commit()
 
-        try:
-            # Immediate fast triage with deterministic RAG engine
-            active_fast_agent = deterministic_triage_agent if is_neural_llm else triage_agent
-            triage_result = await active_fast_agent.triage_event(raw_event_dict)
-            recommendations = response_advisor.recommend_actions(raw_event_dict)
-            triage_result["recommendations"] = recommendations
-            analyst_payload = triage_result
-
-            # Reconcile severity if analyst upgraded it
-            if triage_result.get("severity"):
-                severity_val = triage_result["severity"]
-
-            if is_neural_llm:
-                should_async_upgrade = True
-        except Exception as e:
-            logger.warning(f"Fast triage on ingest skipped due to error: {e}")
-
-    record = EventRecord(
-        id=event_in.id,
-        ts=event_in.ts,
-        source=event_in.source.value,
-        severity=severity_val,
-        type=event_in.type,
-        details=event_in.details,
-        analyst=analyst_payload
-    )
-
-    db.add(record)
-    await db.flush()
-
-    if analyst_payload is not None and event_in.source != EventSource.ANALYST:
-        try:
-            await record_audit_entry(
-                session=db,
-                action_type="AI_TRIAGE_PERFORMED",
-                actor="AI_SOC_ANALYST",
-                model_used=analyst_payload.get("provider", "deterministic-offline-rag"),
-                verdict={
-                    "summary_en": analyst_payload.get("narrative_en"),
-                    "severity": severity_val,
-                    "mitre": analyst_payload.get("mitre_technique")
-                },
-                input_event_id=record.id,
-                citations=analyst_payload.get("citations", []),
-                human_approved=False,
-                commit=False,
-            )
-        except Exception as audit_err:
-            logger.warning(f"Failed to record audit entry: {audit_err}")
-
-    await db.commit()
-    await db.refresh(record)
-
-    # Update dedup cache with bounded capacity
-    if len(_recent_fingerprints) > 2000:
-        now_m = time.monotonic()
-        stale_fps = [k for k, (_, t0) in _recent_fingerprints.items() if now_m - t0 > max(dedup_window, 10)]
-        for k in stale_fps:
-            _recent_fingerprints.pop(k, None)
+        # Update dedup cache with bounded capacity
         if len(_recent_fingerprints) > 2000:
-            _recent_fingerprints.clear()
-    _recent_fingerprints[fingerprint] = (record.id, time.monotonic())
+            now_m = time.monotonic()
+            stale_fps = [k for k, (_, t0) in _recent_fingerprints.items() if now_m - t0 > max(dedup_window, 10)]
+            for k in stale_fps:
+                _recent_fingerprints.pop(k, None)
+            if len(_recent_fingerprints) > 2000:
+                _recent_fingerprints.clear()
+        _recent_fingerprints[fingerprint] = (record.id, time.monotonic())
 
     event_out = Event(
         id=record.id,

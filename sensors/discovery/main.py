@@ -9,6 +9,7 @@ import asyncio
 import logging
 import os
 import secrets
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Any
 
@@ -22,14 +23,27 @@ from .scanner import scan_target
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] [DISCOVERY] %(message)s")
 logger = logging.getLogger("prohori.discovery")
 
+_background_tasks: set[asyncio.Task[Any]] = set()
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    yield
+    pending = list(_background_tasks)
+    for task in pending:
+        task.cancel()
+    if pending:
+        await asyncio.gather(*pending, return_exceptions=True)
+
+
 app = FastAPI(
     title="Prohori Asset Discovery Sensor",
     description="Defensive network asset and vulnerability discovery for authorized lab targets",
-    version="0.1.0"
+    version="0.1.0",
+    lifespan=_lifespan,
 )
 
 EVENT_API_URL = os.getenv("EVENT_API_URL", "http://localhost:8000")
-_background_tasks: set[asyncio.Task[Any]] = set()
 
 
 async def verify_discovery_api_key(

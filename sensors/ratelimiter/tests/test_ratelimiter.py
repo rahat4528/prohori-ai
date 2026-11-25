@@ -121,3 +121,56 @@ async def test_middleware_integration(monkeypatch):
         assert ev["type"] == "blocked_request"
         assert ev["details"]["source_ip"] == "8.8.8.8"
 
+
+@pytest.mark.asyncio
+async def test_ratelimiter_ignores_spoofed_headers_and_ttl_and_nat(monkeypatch):
+    import time
+
+    from sensors.ratelimiter.main import app as guard_app
+
+    # 1. Standalone /healthz returns 200 even without running upstream
+    transport = ASGITransport(app=guard_app)
+    async with AsyncClient(transport=transport, base_url="http://test") as guard_client:
+        hz = await guard_client.get("/healthz")
+        assert hz.status_code == 200
+        assert hz.json()["sensor"] == "ratelimiter"
+
+    # 2. Denylist TTL expiry + CIDR allowlist safeguard + NAT multiplier
+    limiter = SlidingWindowRateLimiter(window_seconds=10, max_requests=2, nat_multiplier=3)
+    limiter.add_to_allowlist("10.10.0.0/24")
+    assert limiter.add_to_denylist("10.10.0.55") is False
+    assert limiter.add_to_denylist("198.51.100.6", ttl_seconds=1) is True
+    assert "198.51.100.6" in limiter.denylist
+    time.sleep(1.1)
+    assert "198.51.100.6" not in limiter.denylist
+
+    limiter.shared_nat_ips.add("192.0.2.10")
+    for _ in range(5):
+        assert limiter.evaluate("192.0.2.10", "/api").allowed is True
+
+    # 3. Spoofed X-Forwarded-For / X-Client-IP ignored by default and right-to-left behind proxy
+    monkeypatch.delenv("TRUSTED_PROXY_IPS", raising=False)
+    monkeypatch.delenv("ALLOW_CLIENT_IP_HEADER", raising=False)
+    untrusted_app = FastAPI()
+    rl = SlidingWindowRateLimiter(window_seconds=10, max_requests=10)
+    mw = RateLimitMiddleware(untrusted_app, limiter=rl)
+
+    from starlette.requests import Request as StarletteRequest
+
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/data",
+        "headers": [
+            (b"x-forwarded-for", b"9.9.9.9, 203.0.113.44"),
+            (b"x-client-ip", b"1.1.1.1"),
+        ],
+        "client": ("127.0.0.1", 50000),
+    }
+    req = StarletteRequest(scope)
+    assert mw.get_client_ip(req) == "127.0.0.1"
+
+    # Behind trusted proxy: prepended fake hop 9.9.9.9 is ignored, rightmost untrusted 203.0.113.44 wins
+    monkeypatch.setenv("TRUSTED_PROXY_IPS", "127.0.0.1")
+    assert mw.get_client_ip(req) == "203.0.113.44"
+

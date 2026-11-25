@@ -5,10 +5,12 @@ Automatically activates pgvector on Postgres and creates tables.
 
 import logging
 from collections.abc import AsyncGenerator
+from typing import Any
 
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy import event, text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
+from sqlalchemy.pool import NullPool, StaticPool
 
 from .config import settings
 
@@ -18,13 +20,41 @@ logger = logging.getLogger("prohori.db")
 class Base(DeclarativeBase):
     """Typed SQLAlchemy 2.0 declarative base."""
 
+
+def _build_engine(db_url: str) -> AsyncEngine:
+    if db_url.startswith("sqlite"):
+        is_memory = ":memory:" in db_url
+        kwargs: dict[str, Any] = {
+            "echo": False,
+            "future": True,
+            "connect_args": {"timeout": 30, "check_same_thread": False},
+            "poolclass": StaticPool if is_memory else NullPool,
+        }
+        eng = create_async_engine(db_url, **kwargs)
+
+        @event.listens_for(eng.sync_engine, "connect")
+        def _set_sqlite_pragmas(dbapi_conn: Any, _conn_record: Any) -> None:
+            cursor = dbapi_conn.cursor()
+            try:
+                cursor.execute("PRAGMA busy_timeout=30000")
+                if not is_memory:
+                    cursor.execute("PRAGMA journal_mode=WAL")
+                    cursor.execute("PRAGMA synchronous=NORMAL")
+            finally:
+                cursor.close()
+
+        return eng
+
+    return create_async_engine(
+        db_url,
+        echo=False,
+        future=True,
+        pool_pre_ping=True,
+    )
+
+
 # Configure async engine
-engine = create_async_engine(
-    settings.async_database_url,
-    echo=False,
-    future=True,
-    pool_pre_ping=True
-)
+engine = _build_engine(settings.async_database_url)
 
 AsyncSessionLocal = async_sessionmaker(
     bind=engine,
@@ -51,11 +81,7 @@ async def init_db() -> None:
         err_msg = str(e).lower()
         if "connection" in err_msg or "refused" in err_msg or "connect" in err_msg:
             logger.warning(f"PostgreSQL unreachable at {settings.DATABASE_URL}. Falling back gracefully to local SQLite: sqlite+aiosqlite:///prohori.db")
-            engine = create_async_engine(
-                "sqlite+aiosqlite:///prohori.db",
-                echo=False,
-                future=True
-            )
+            engine = _build_engine("sqlite+aiosqlite:///prohori.db")
             AsyncSessionLocal = async_sessionmaker(
                 bind=engine,
                 class_=AsyncSession,

@@ -31,16 +31,26 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://postgres:postgres@db:5432/prohori}
       ENVIRONMENT: ${ENVIRONMENT:-development}
+      DEBUG: ${DEBUG:-false}
+      PROHORI_API_KEY: ${PROHORI_API_KEY:-}
+      LLM_PROVIDER: ${LLM_PROVIDER:-auto}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1,172.16.0.0/12}
       PORT: 8000
       HOST: 0.0.0.0
     volumes:
       - ../api/app:/app/app
+      - ../analyst:/app/analyst
+      - ../knowledge:/app/knowledge
       - ../sensors:/app/sensors
 
   deception:
     build:
-      context: ../sensors/deception
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: sensors/deception/Dockerfile
     container_name: prohori-deception-sensor
     restart: unless-stopped
     ports:
@@ -51,8 +61,10 @@ services:
       PORT: 8081
       HOST: 0.0.0.0
       EVENT_API_URL: http://api:8000
+      PROHORI_API_KEY: ${PROHORI_API_KEY:-}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1,172.16.0.0/12}
     volumes:
-      - ../sensors/deception:/app
+      - ../sensors:/app/sensors
 
   ratelimiter:
     build:
@@ -69,12 +81,14 @@ services:
       HOST: 0.0.0.0
       EVENT_API_URL: http://api:8000
       UPSTREAM_URL: http://api:8000
+      PROHORI_API_KEY: ${PROHORI_API_KEY:-}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1,172.16.0.0/12}
       RATE_LIMIT_WINDOW_SEC: 10
       RATE_LIMIT_MAX_REQUESTS: 10
       TEMP_BLOCK_SEC: 30
       EXTENDED_BLOCK_SEC: 180
     volumes:
-      - ../sensors/ratelimiter:/app
+      - ../sensors:/app/sensors
 
   discovery:
     build:
@@ -90,9 +104,11 @@ services:
       PORT: 8083
       HOST: 0.0.0.0
       EVENT_API_URL: http://api:8000
+      PROHORI_API_KEY: ${PROHORI_API_KEY:-}
       DISCOVERY_ALLOWLIST: "127.0.0.1,localhost,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,api,db,deception,ratelimiter"
     volumes:
-      - ../sensors/discovery:/app
+      - ../sensors:/app/sensors
+      - ../knowledge:/app/knowledge
 
   web:
     build:

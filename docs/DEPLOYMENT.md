@@ -223,7 +223,7 @@ The backend exposes 18 verified REST & WebSocket endpoints across 4 functional d
 | `GET` | `/analyst/knowledge/{doc_id}` | Grounding | Public | Path: `doc_id` (e.g. `T1110.001`) | Retrieves full STIX 2.1 knowledge item, description, CWE mapping, and mitigation steps. |
 | `GET` | `/knowledge/{doc_id}` | Grounding | Public | Path: `doc_id` (e.g. `CVE-2023-38606`) | Root alias for direct knowledge base lookup by MITRE technique or CVE identifier. |
 | `POST` | `/audit/approve` | HITL Gate | Opt-in (`X-API-Key`) | `action_id`, `target_resource`, `action_type` | Enforces defensive containment (adds attacker IP to rate-limiter blocklist) and logs audit entry. |
-| `GET` | `/audit/log` | Audit | Public | `limit`, `offset` | Retrieves append-only immutable audit trail recording every reasoning step and approved defense. |
+| `GET` | `/audit` | Audit | Public | `limit`, `offset` | Retrieves append-only immutable audit trail recording every reasoning step and approved defense. |
 | `GET` | `/sovereignty/status` | Sovereignty | Public | None | Returns active data sovereignty mode (`BANGLADESH_ON_PREM_ONLY` / `CLOUD_HYBRID`) and active LLM provider. |
 | `POST` | `/sovereignty/toggle` | Sovereignty | Opt-in (`X-API-Key`) | `{"mode": "local" \| "cloud"}` | Toggles between local offline sovereignty (Ollama/offline RAG) and cloud acceleration. |
 | `WS` | `/stream` | Real-Time | Public | Native WebSocket handshake | Real-time event bus broadcasting `new_event`, `event_enriched`, and `incident_status_changed`. |
@@ -379,17 +379,18 @@ The backend exposes 18 verified endpoints across ports 8000, 8081, 8082, and 808
 | `GET` | `/events` | 8000 | None | Query params: `limit`, `offset`, `severity`, `source` | `200 OK` (List[JSON]) | Retrieve ingested security events with filtering and pagination. |
 | `GET` | `/events/{id}` | 8000 | None | Path: UUID | `200 OK` / `404 Not Found` | Fetch detailed alert telemetry, scrubbed payload, and AI verdicts. |
 | `POST` | `/events` | 8000 | Opt-In (`X-API-Key`) | `source`, `severity`, `type`, `details` | `201 Created` | Ingest security telemetry. Performs fast deterministic triage (~30ms) and schedules async LLM enrichment. |
-| `POST` | `/events/{id}/retriage` | 8000 | Opt-In (`X-API-Key`) | Path: UUID | `200 OK` (JSON) | Re-runs AI triage agent against updated MITRE ATT&CK knowledge base. |
+| `POST` | `/analyst/triage/{id}` | 8000 | Opt-In (`X-API-Key`) | Path: UUID | `200 OK` (JSON) | Re-runs AI triage agent against updated MITRE ATT&CK knowledge base. |
 | `POST` | `/analyst/ask` | 8000 | None | `query` (string, EN or বাংলা) | `200 OK` (JSON) | Interactive bilingual AI threat investigation and reasoning Q&A. |
-| `GET` | `/analyst/ask/stream`| 8000 | None | Query: `query` | `200 OK` (SSE) | Server-Sent Events (SSE) streaming token output from AI Analyst. |
-| `GET` | `/analyst/incidents`| 8000 | None | None | `200 OK` (List[JSON]) | Lists correlated multi-stage attack campaigns (e.g. `INC-2026-0001`). |
+| `POST`| `/analyst/ask/stream`| 8000 | None | JSON: `query` | `200 OK` (SSE) | Server-Sent Events (SSE) streaming token output from AI Analyst. |
+| `GET` | `/analyst/incidents`| 8000 | None | None | `200 OK` (List[JSON]) | Lists correlated multi-stage attack campaigns (e.g. `INC-2026-FFFF40`). |
 | `PATCH`| `/analyst/incidents/{id}/status` | 8000 | Opt-In (`X-API-Key`) | `status`: `ACTIVE` / `CONTAINED` / `RESOLVED` | `200 OK` (JSON) | Transitions incident lifecycle state; updates incident timeline. |
 | `GET` | `/analyst/knowledge/{id}` | 8000 | None | Path: MITRE ID or CVE | `200 OK` (JSON) | Retrieves STIX 2.1 knowledge bundles or NIST CVE mitigation records. |
-| `GET` | `/sovereignty/status` | 8000 | None | None | `200 OK` (JSON) | Returns current mode (`OFFLINE_LOCAL`, `LOCAL_LLM`, `CLOUD_HYBRID`). |
-| `POST` | `/sovereignty/toggle` | 8000 | Opt-In (`X-API-Key`) | `mode` | `200 OK` (JSON) | Toggles between local air-gapped sovereignty and cloud acceleration. |
+| `GET` | `/sovereignty/status` | 8000 | None | None | `200 OK` (JSON) | Returns current mode (`BANGLADESH_ON_PREM_ONLY` or `CLOUD_HYBRID`). |
+| `POST` | `/sovereignty/toggle` | 8000 | Opt-In (`X-API-Key`) | `mode` (`"local"` \| `"cloud"`) | `200 OK` (JSON) | Toggles between local air-gapped sovereignty and cloud acceleration. |
 | `GET` | `/audit` | 8000 | None | Query: `limit`, `offset` | `200 OK` (List[JSON]) | Queries append-only audit trail recording model choices and operator actions. |
-| `POST` | `/audit/approve` | 8000 | Opt-In (`X-API-Key`) | `action_id`, `target`, `action_type`, `operator` | `200 OK` (JSON) | Human-in-the-Loop approval. Blocks adversary IP on live edge proxy. |
-| `GET` | `/stream` | 8000 | None | WebSocket Protocol | `101 Switching Protocols` | Bi-directional WebSocket stream broadcasting live alerts and updates. |
+| `POST` | `/audit/approve` | 8000 | Opt-In (`X-API-Key`) | `action_id`, `target`, `action_type`, `operator_id` | `200 OK` (JSON) | Human-in-the-Loop approval. Blocks adversary IP on live edge proxy (with DB persistence). |
+| `DELETE` | `/ratelimiter/denylist/{ip}` | 8000 | Opt-In (`X-API-Key`) | Path: IP | `200 OK` (JSON) | Operator unblock action; logs `DENYLIST_UNBLOCKED` audit entry. |
+| `GET` | `/stream` | 8000 | Opt-In (`X-API-Key` / `?api_key=`) | WebSocket Protocol | `101 Switching Protocols` | Bi-directional WebSocket stream broadcasting live alerts and updates. |
 | `GET` | `/guard/status` | 8082 | None | None | `200 OK` (JSON) | API Abuse Guard status, sliding window limits, and active block counts. |
 | `GET` | `/allowlist` | 8083 | None | None | `200 OK` (JSON) | Asset Discovery allowed CIDR subnets (`127.0.0.1`, `10.0.0.0/8`, etc.). |
-| `POST` | `/scan/local` | 8083 | None | `target_subnet` | `200 OK` (JSON) | Triggers allowlisted subnet vulnerability and open port discovery. |
+| `POST` | `/scan` | 8083 | Opt-In (`X-API-Key`) | `target`, `ports` | `200 OK` (JSON) | Triggers allowlisted host vulnerability and open port discovery. |

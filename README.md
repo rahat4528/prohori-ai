@@ -460,29 +460,33 @@ Choose the launch method that fits your workflow:
 - **Exact Copy-Paste Commands**:
   From inside the `prohori-ai` directory, run:
 
-  1. **Run Full Backend Pytest Suite (48 Tests)**:
+  1. **Run Full Backend & Sensor Pytest Suite (63 Tests)**:
      ```powershell
-     .\.venv\Scripts\python.exe -m pytest api/tests analyst/tests sensors/
+     .\.venv\Scripts\python.exe -m pytest -v
      ```
-  2. **Verify Strict 90/10 Color Palette Discipline**:
+  2. **Run Lint, Type-Checking & Strict 90/10 Palette Audit**:
      ```powershell
+     .\.venv\Scripts\python.exe -m ruff check .
+     .\.venv\Scripts\python.exe -m mypy .
      .\.venv\Scripts\python.exe scripts/check_palette.py
      ```
   3. **Build Frontend & Run Linter**:
      ```powershell
+     npm --prefix web run lint
      npm --prefix web run build
-     npx --prefix web oxlint
      ```
-  4. **Run Live Playwright End-to-End Verification**:
+  4. **Run Load Benchmark & Live Playwright Verification**:
      ```powershell
+     .\.venv\Scripts\python.exe scripts/load_test.py
      .\.venv\Scripts\python.exe scripts/verify_live_ui.py
      ```
 - **Expected Output**:
-  - Pytest: `============================= 50 passed in 38.90s =============================`
+  - Pytest: `63 passed in 14.56s`
+  - Ruff & Mypy: `All checks passed!` / `Success: no issues found`
   - Palette Linter: `[PASS] 100% Palette Compliance! Zero unauthorized colors detected.`
   - Oxlint: `Found 0 warnings and 0 errors.`
-  - Vite Build: `✓ built in 743ms`
-- **How to verify it worked**: All 4 automated checks pass with exit code `0`.
+  - Vite Build: `✓ built` with `0` TypeScript errors
+- **How to verify it worked**: All automated checks pass with exit code `0`. See [`docs/JUDGE_REVIEW.md`](docs/JUDGE_REVIEW.md) for the complete judge audit, load test results, and demo guide.
 
 ---
 
@@ -594,36 +598,26 @@ For complete cloud configuration details, environment variables, and Docker para
 
 ## 8. Testing, Verification & Code Quality
 
-Prohori AI includes a comprehensive, verified test suite covering every layer of the application:
+Prohori AI includes an expanded, verified test and benchmark suite covering security, concurrency, sensors, AI grounding, and frontend quality (`docs/JUDGE_REVIEW.md` documents the full audit & results):
 
 ```bash
-# 1. Run all Pytest suites (50 passed):
-pytest api/tests sensors/deception/tests sensors/ratelimiter/tests analyst/tests sensors/discovery/tests -v
+# 1. Run all Pytest suites (63 passed):
+pytest -v
 
-# 2. Run 15-point End-to-End Architectural Verification:
-python scripts/verify_e2e.py
-
-# 3. Run Static Palette Compliance Linter:
+# 2. Run static analysis, type-checking, and palette audit:
+ruff check .
+mypy .
 python scripts/check_palette.py
 
-# 4. Run Frontend TypeScript & Production Build:
-cd web && npm run build
-```
+# 3. Run 1,000-event burst + 100-concurrent-dashboard load benchmark:
+python scripts/load_test.py
 
-```
-============================== test session starts ==============================
-collected 50 items
+# 4. Run 15-point End-to-End Architectural Verification (live stack):
+python scripts/verify_e2e.py
 
-api/tests/test_api.py ...........                                         [ 22%]
-api/tests/test_auth.py ..                                                 [ 26%]
-api/tests/test_devices.py .                                               [ 28%]
-sensors/deception/tests/test_deception.py .....                          [ 38%]
-sensors/ratelimiter/tests/test_ratelimiter.py ......                      [ 50%]
-analyst/tests/test_analyst.py ..............                              [ 78%]
-sensors/discovery/tests/test_discovery.py ......                          [ 90%]
-analyst/tests/test_intent_matcher.py .....                                [100%]
-
-============================== 50 passed in 38.90s ==============================
+# 5. Run Frontend Oxlint & Production Build:
+npm --prefix web run lint
+npm --prefix web run build
 ```
 
 ---

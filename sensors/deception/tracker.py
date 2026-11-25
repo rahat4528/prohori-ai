@@ -8,9 +8,10 @@ from datetime import UTC, datetime
 
 
 class InteractionTracker:
-    def __init__(self, window_seconds: int = 60, threshold: int = 3):
+    def __init__(self, window_seconds: int = 60, threshold: int = 3, max_tracked_ips: int = 10000):
         self.window_seconds = window_seconds
         self.threshold = threshold
+        self.max_tracked_ips = max_tracked_ips
         # ip -> list of timestamps
         self.history: dict[str, list[datetime]] = defaultdict(list)
 
@@ -20,11 +21,18 @@ class InteractionTracker:
         Returns (count_in_window, is_brute_force_suspected).
         """
         now = datetime.now(UTC)
-        timestamps = self.history[ip]
-
-        # Prune older than window_seconds
         cutoff = now.timestamp() - self.window_seconds
-        timestamps = [ts for ts in timestamps if ts.timestamp() >= cutoff]
+
+        # Periodically evict stale IPs so history never grows without bound
+        if len(self.history) >= self.max_tracked_ips:
+            stale = [k for k, ts_list in self.history.items() if not ts_list or ts_list[-1].timestamp() < cutoff]
+            for k in stale:
+                self.history.pop(k, None)
+            while len(self.history) >= self.max_tracked_ips:
+                oldest = next(iter(self.history))
+                self.history.pop(oldest, None)
+
+        timestamps = [ts for ts in self.history[ip] if ts.timestamp() >= cutoff]
         timestamps.append(now)
         self.history[ip] = timestamps
 

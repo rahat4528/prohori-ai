@@ -8,7 +8,7 @@ from enum import Enum
 from typing import Any
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class EventSource(str, Enum):
@@ -35,6 +35,14 @@ class EventCreate(BaseModel):
         default_factory=lambda: datetime.now(UTC),
         description="Event timestamp in UTC (ISO 8601)"
     )
+
+    @field_validator("ts", mode="after")
+    @classmethod
+    def ensure_utc_ts(cls, value: datetime) -> datetime:
+        """Guarantee UTC tzinfo when reading naive timestamps from SQLite."""
+        if value.tzinfo is None:
+            return value.replace(tzinfo=UTC)
+        return value.astimezone(UTC)
     source: EventSource = Field(..., description="Sensor or subsystem generating the event")
     severity: EventSeverity = Field(..., description="Initial severity assessment")
     type: str = Field(..., min_length=1, max_length=100, description="Specific event classification")

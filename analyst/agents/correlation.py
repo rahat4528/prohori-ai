@@ -4,6 +4,7 @@ Links individual sensor events sharing common source IPs or campaign markers int
 Generates attack chain progression timelines and bilingual incident summaries.
 """
 
+import hashlib
 import logging
 from collections import defaultdict
 from typing import Any
@@ -79,11 +80,13 @@ class CorrelationAgent:
             ip_groups[ip].append(event)
 
         incidents = []
-        for idx, (ip, group_events) in enumerate(ip_groups.items(), 1):
+        for ip in sorted(ip_groups.keys()):
+            group_events = ip_groups[ip]
             # Form an incident if there are multiple events or high/critical event
             has_urgent = any(e.get("severity") in ("high", "critical") for e in group_events)
             if len(group_events) >= 2 or has_urgent:
-                inc_id = f"INC-2026-{idx:04d}"
+                ip_digest = hashlib.sha256(str(ip).encode("utf-8")).hexdigest()[:6].upper()
+                inc_id = f"INC-2026-{ip_digest}"
                 inc = Incident(inc_id, ip, group_events)
                 incidents.append(inc.to_dict())
 

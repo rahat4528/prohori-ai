@@ -3,6 +3,7 @@ FastAPI Routes for Data Sovereignty, Local LLM Mode, and Immutable Audit Log
 """
 
 import os
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
@@ -16,8 +17,9 @@ from sensors.ip_utils import extract_client_ip
 
 from ..audit import AuditEntryResponse, AuditRecordModel, record_audit_entry
 from ..auth import verify_api_key
+from ..connection_mgr import ws_manager
 from ..database import get_db
-from ..db_models import IncidentRecord
+from ..db_models import BlockedIPRecord, IncidentRecord
 
 try:
     from sensors.ratelimiter.limiter import default_limiter
@@ -32,6 +34,7 @@ class ApproveActionRequest(BaseModel):
     target: str = Field(..., min_length=1, max_length=200, description="Target IP or resource")
     action_type: str = Field(..., min_length=1, max_length=100, description="Action classification (e.g. FIREWALL_BLOCK_IP)")
     operator_id: str = Field(default="admin-operator-01", min_length=1, max_length=100, description="Authorizing human analyst ID")
+    ttl_seconds: int | None = Field(default=3600, ge=60, le=2592000, description="Optional block duration in seconds (default 1h)")
 
 
 class ToggleSovereigntyRequest(BaseModel):
@@ -103,18 +106,51 @@ async def approve_countermeasure(
 
     # Enforce active perimeter block if action targets an IP
     enforcement_status = "APPROVED_AND_ENFORCED"
-    if default_limiter and target and ("." in target or ":" in target):
-        default_limiter.add_to_denylist(target)
+    is_ip_target = bool(target and ("." in target or ":" in target))
+    expires_at_dt: datetime | None = (
+        datetime.now(UTC) + timedelta(seconds=payload.ttl_seconds)
+        if payload.ttl_seconds
+        else None
+    )
 
-    # Automatically transition any matching active incident to CONTAINED
-    if payload.target and "." in payload.target:
-        inc_stmt = select(IncidentRecord).where(IncidentRecord.source_ip == payload.target)
+    if default_limiter and is_ip_target:
+        added = default_limiter.add_to_denylist(target, ttl_seconds=payload.ttl_seconds)
+        if not added:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Safety refusal: target '{target}' is in protected allowlist."
+            )
+
+    if is_ip_target:
+        existing_block = await db.get(BlockedIPRecord, target)
+        if existing_block:
+            existing_block.reason = payload.action_type
+            existing_block.action_id = payload.action_id
+            existing_block.operator_id = payload.operator_id
+            existing_block.expires_at = expires_at_dt
+            existing_block.active = True
+            existing_block.created_at = datetime.now(UTC)
+        else:
+            db.add(
+                BlockedIPRecord(
+                    ip=target,
+                    reason=payload.action_type,
+                    action_id=payload.action_id,
+                    operator_id=payload.operator_id,
+                    expires_at=expires_at_dt,
+                    active=True,
+                )
+            )
+
+    # Transition all matching active incidents for this IP to CONTAINED safely
+    if is_ip_target:
+        inc_stmt = select(IncidentRecord).where(
+            IncidentRecord.source_ip == target,
+            IncidentRecord.status == "ACTIVE",
+        )
         inc_res = await db.execute(inc_stmt)
-        inc_record = inc_res.scalar_one_or_none()
-        if inc_record and inc_record.status == "ACTIVE":
+        for inc_record in inc_res.scalars().all():
             inc_record.status = "CONTAINED"
-            await db.commit()
-
 
     entry = await record_audit_entry(
         session=db,
@@ -123,45 +159,89 @@ async def approve_countermeasure(
         model_used="HUMAN_IN_THE_LOOP",
         verdict={
             "action_id": payload.action_id,
-            "target": payload.target,
+            "target": target,
             "action_type": payload.action_type,
             "decision": enforcement_status,
-            "enforcement_policy": "PERIMETER_FIREWALL_DROP"
+            "enforcement_policy": "PERIMETER_FIREWALL_DROP",
+            "expires_at": expires_at_dt.isoformat() if expires_at_dt else None,
         },
         human_approved=True,
-        operator_id=payload.operator_id
+        operator_id=payload.operator_id,
+        commit=False,
     )
+    await db.commit()
+    await db.refresh(entry)
+
+    try:
+        await ws_manager.broadcast({
+            "type": "denylist_updated",
+            "ip": target,
+            "action": "blocked",
+            "expires_at": expires_at_dt.isoformat() if expires_at_dt else None,
+        })
+    except Exception:
+        pass
 
     return {
         "status": "APPROVED",
         "audit_id": str(entry.id),
         "timestamp": entry.ts.isoformat(),
         "action_id": payload.action_id,
-        "target": payload.target,
+        "target": target,
+        "expires_at": expires_at_dt.isoformat() if expires_at_dt else None,
         "enforcement": "ACTIVE_DENYLIST_UPDATED",
-        "message": f"Countermeasure {payload.action_id} approved by {payload.operator_id}. IP {payload.target} placed in active denylist."
+        "message": f"Countermeasure {payload.action_id} approved by {payload.operator_id}. IP {target} placed in active denylist."
     }
 
 
 @router.get("/ratelimiter/denylist", summary="List currently blocked IPs")
 async def list_denylist():
     """Retrieve active defensive IP denylist enforced by the perimeter guard."""
-    denied = list(default_limiter.denylist) if default_limiter else []
+    denied = sorted(default_limiter.denylist) if default_limiter else []
+    entries = default_limiter.get_denylist_entries() if default_limiter else []
     return {
         "active_denied_ips": denied,
-        "count": len(denied)
+        "count": len(denied),
+        "entries": entries,
     }
 
 
 @router.delete("/ratelimiter/denylist/{ip}", summary="Remove IP from defensive block list")
 async def remove_denylist(
     ip: str,
+    db: AsyncSession = Depends(get_db),
     _: None = Depends(verify_api_key),
 ):
     """Operator unblock action."""
+    cleaned = ip.strip()
     if default_limiter:
-        default_limiter.remove_from_denylist(ip)
-    return {"status": "removed", "ip": ip}
+        default_limiter.remove_from_denylist(cleaned)
+
+    block_rec = await db.get(BlockedIPRecord, cleaned)
+    if block_rec:
+        block_rec.active = False
+
+    await record_audit_entry(
+        session=db,
+        action_type="DENYLIST_UNBLOCKED",
+        actor="HUMAN_OPERATOR",
+        model_used="HUMAN_IN_THE_LOOP",
+        verdict={"target": cleaned, "decision": "REMOVED_FROM_DENYLIST"},
+        human_approved=True,
+        commit=False,
+    )
+    await db.commit()
+
+    try:
+        await ws_manager.broadcast({
+            "type": "denylist_updated",
+            "ip": cleaned,
+            "action": "unblocked",
+        })
+    except Exception:
+        pass
+
+    return {"status": "removed", "ip": cleaned}
 
 
 

@@ -7,7 +7,7 @@ import uuid
 from datetime import UTC, datetime
 from uuid import uuid4
 
-from sqlalchemy import Column, DateTime, Index, Integer, String
+from sqlalchemy import Boolean, Column, DateTime, Index, Integer, String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.types import CHAR, JSON, TypeDecorator
@@ -102,5 +102,18 @@ class IncidentRecord(Base):
         Index("ix_incidents_ip_status", "source_ip", "status"),
         Index("ix_incidents_severity_status", "severity", "status"),
     )
+
+
+class BlockedIPRecord(Base):
+    """Persistent defensive denylist entries so operator blocks survive restarts."""
+    __tablename__ = "blocked_ips"
+
+    ip = Column(String(100), primary_key=True, index=True)
+    reason = Column(String(255), nullable=False, default="Operator HITL approval")
+    action_id = Column(String(100), nullable=True)
+    operator_id = Column(String(100), nullable=True)
+    created_at = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC))
+    expires_at = Column(DateTime(timezone=True), nullable=True, index=True)
+    active = Column(Boolean, nullable=False, default=True, index=True)
 
 

@@ -72,7 +72,8 @@ async def record_audit_entry(
     input_event_id: UUID | None = None,
     citations: list[str] | None = None,
     human_approved: bool = False,
-    operator_id: str | None = None
+    operator_id: str | None = None,
+    commit: bool = True,
 ) -> AuditRecordModel:
     """Append a new verified entry to the audit log."""
     entry = AuditRecordModel(
@@ -88,8 +89,11 @@ async def record_audit_entry(
         operator_id=operator_id
     )
     session.add(entry)
-    await session.commit()
-    await session.refresh(entry)
+    if commit:
+        await session.commit()
+        await session.refresh(entry)
+    else:
+        await session.flush()
     logger.info(f"AUDIT LOGGED: [{action_type}] by {actor} (Model: {model_used})")
     return entry
 

@@ -4,10 +4,12 @@ Defensive Security Operations Center Event Bus
 """
 
 import asyncio
+import hashlib
 import json
 import logging
 import os
 import sys
+import time
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -47,7 +49,7 @@ from .auth import verify_api_key, verify_ws_api_key
 from .config import settings
 from .connection_mgr import ws_manager
 from .database import AsyncSessionLocal, check_db_health, get_db, init_db
-from .db_models import EventRecord, IncidentRecord
+from .db_models import BlockedIPRecord, EventRecord, IncidentRecord
 from .models import (
     ConnectedDeviceListResponse,
     DeviceRegisterRequest,
@@ -73,10 +75,86 @@ except ImportError:
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
 logger = logging.getLogger("prohori.api")
 
+_background_tasks: set[asyncio.Task[Any]] = set()
+# Dedup index: fingerprint -> (event_uuid, last_seen_monotonic)
+_recent_fingerprints: dict[str, tuple[UUID, float]] = {}
+
+
+def _track_task(task: asyncio.Task[Any]) -> asyncio.Task[Any]:
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+    return task
+
+
+def _compute_event_fingerprint(source: str, event_type: str, details: dict[str, Any]) -> str:
+    """Compute a deterministic fingerprint for grouping duplicate rapid alerts."""
+    identity_fields = (
+        source,
+        event_type,
+        str(details.get("source_ip") or details.get("target_host") or ""),
+        str(details.get("target_path") or details.get("path") or ""),
+        str(details.get("port") or ""),
+        str(details.get("cve_id") or ""),
+        str(details.get("username_tried") or ""),
+    )
+    raw = "|".join(identity_fields)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+async def _restore_persisted_denylist() -> None:
+    """Load non-expired operator-approved IP blocks from DB into active limiter."""
+    if not HAS_RATE_LIMITER:
+        return
+    try:
+        now = datetime.now(UTC)
+        async with AsyncSessionLocal() as session:
+            stmt = select(BlockedIPRecord).where(BlockedIPRecord.active.is_(True))
+            res = await session.execute(stmt)
+            rows = res.scalars().all()
+            restored = 0
+            for row in rows:
+                exp = row.expires_at
+                if exp is not None and exp.tzinfo is None:
+                    exp = exp.replace(tzinfo=UTC)
+                if exp is not None and exp <= now:
+                    row.active = False
+                    continue
+                exp_ts = exp.timestamp() if exp is not None else None
+                if default_limiter.add_to_denylist(row.ip, expires_at=exp_ts):
+                    restored += 1
+            await session.commit()
+            if restored:
+                logger.info(f"Restored {restored} persisted denylist block(s) from database.")
+    except Exception as e:
+        logger.debug(f"Could not restore persisted denylist blocks: {e}")
+
+
+async def _prune_excess_events() -> None:
+    """Enforce bounded event retention without slowing down ingest requests."""
+    max_events = settings.EVENT_RETENTION_MAX
+    if max_events <= 0:
+        return
+    try:
+        async with AsyncSessionLocal() as session:
+            total = (await session.execute(select(func.count(EventRecord.id)))).scalar_one()
+            excess = total - max_events
+            if excess > 0:
+                oldest_ids = (
+                    await session.execute(
+                        select(EventRecord.id).order_by(EventRecord.ts.asc()).limit(excess)
+                    )
+                ).scalars().all()
+                if oldest_ids:
+                    await session.execute(delete(EventRecord).where(EventRecord.id.in_(oldest_ids)))
+                    await session.commit()
+                    logger.info(f"Pruned {len(oldest_ids)} oldest event(s) to enforce retention cap ({max_events}).")
+    except Exception as e:
+        logger.debug(f"Event retention prune skipped: {e}")
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Application lifespan manager to initialize DB on startup."""
+    """Application lifespan manager to initialize DB and persisted defenses on startup."""
     logger.info("Initializing Prohori Event API...")
     configured_key = os.getenv("PROHORI_API_KEY")
     if not configured_key:
@@ -90,21 +168,25 @@ async def lifespan(app: FastAPI):
         logger.info("PROHORI_API_KEY is configured. Write endpoints protected via X-API-Key.")
     try:
         await init_db()
+        await _restore_persisted_denylist()
     except Exception as e:
         logger.warning(f"Initial DB connection could not be established: {e}. Will retry on requests.")
 
     async def background_lan_monitor():
-        # Quick initial LAN scan on startup
         try:
             await asyncio.sleep(1)
             await ws_manager.scan_and_refresh_lan(broadcast_after=False)
         except Exception as e:
             logger.debug(f"Initial LAN discovery scan error: {e}")
 
+        cycle = 0
         while True:
             try:
                 await asyncio.sleep(25)
                 await ws_manager.scan_and_refresh_lan(broadcast_after=True)
+                cycle += 1
+                if cycle % 10 == 0:
+                    await _prune_excess_events()
             except asyncio.CancelledError:
                 break
             except Exception as e:
@@ -113,6 +195,10 @@ async def lifespan(app: FastAPI):
     scan_task = asyncio.create_task(background_lan_monitor())
     yield
     scan_task.cancel()
+    pending = [scan_task, *list(_background_tasks)]
+    for t in pending:
+        t.cancel()
+    await asyncio.gather(*pending, return_exceptions=True)
     logger.info("Shutting down Prohori Event API...")
 
 
@@ -190,17 +276,55 @@ app.add_middleware(
 
 
 async def on_rate_limit_block(event_data: dict):
-    """Direct persistence and broadcast when RateLimitMiddleware triggers on API."""
+    """Direct persistence, triage, and broadcast when RateLimitMiddleware triggers on API."""
     try:
+        scrubbed_details = redact_data(event_data.get("details") or {})
+        fp = _compute_event_fingerprint(
+            event_data["source"], event_data["type"], scrubbed_details
+        )
+        scrubbed_details["fingerprint"] = fp
+        scrubbed_details.setdefault("occurrence_count", 1)
+
+        raw_event = {
+            "source": event_data["source"],
+            "severity": event_data["severity"],
+            "type": event_data["type"],
+            "details": scrubbed_details,
+        }
+        try:
+            triage_res = await deterministic_triage_agent.triage_event(raw_event)
+            triage_res["recommendations"] = response_advisor.recommend_actions(raw_event)
+            sev_val = triage_res.get("severity") or event_data["severity"]
+        except Exception:
+            triage_res = None
+            sev_val = event_data["severity"]
+
         async with AsyncSessionLocal() as session:
             record = EventRecord(
                 source=event_data["source"],
-                severity=event_data["severity"],
+                severity=sev_val,
                 type=event_data["type"],
-                details=event_data["details"],
-                analyst=None
+                details=scrubbed_details,
+                analyst=triage_res,
             )
             session.add(record)
+            await session.flush()
+            if triage_res:
+                await record_audit_entry(
+                    session=session,
+                    action_type="AI_TRIAGE_PERFORMED",
+                    actor="AI_SOC_ANALYST",
+                    model_used=triage_res.get("provider", "deterministic-offline-rag"),
+                    verdict={
+                        "summary_en": triage_res.get("narrative_en"),
+                        "severity": sev_val,
+                        "mitre": triage_res.get("mitre_technique"),
+                    },
+                    input_event_id=record.id,
+                    citations=triage_res.get("citations", []),
+                    human_approved=False,
+                    commit=False,
+                )
             await session.commit()
             await session.refresh(record)
 
@@ -211,13 +335,13 @@ async def on_rate_limit_block(event_data: dict):
                 severity=EventSeverity(record.severity),
                 type=record.type,
                 details=record.details or {},
-                analyst=None
+                analyst=record.analyst,
             )
             await ws_manager.broadcast({
                 "type": "new_event",
                 "event": event_out.model_dump(mode="json")
             })
-            logger.info(f"API RateLimiter blocked request from {event_data['details'].get('source_ip')} and broadcasted event.")
+            logger.info(f"API RateLimiter blocked request from {scrubbed_details.get('source_ip')} and broadcasted event.")
     except Exception as e:
         logger.warning(f"Error persisting rate limit event: {e}")
 
@@ -361,8 +485,21 @@ async def ingest_event(
 ):
     """Ingest a security event from a sensor, execute autonomous AI triage with RAG,
 
-    persist to Postgres, and broadcast to connected WebSocket listeners.
+    deduplicate identical alert bursts atomically, persist to DB, and broadcast via WebSocket.
     """
+    # Idempotency check if caller supplies explicit duplicate UUID
+    existing_by_id = await db.get(EventRecord, event_in.id)
+    if existing_by_id:
+        return Event(
+            id=existing_by_id.id,
+            ts=existing_by_id.ts,
+            source=EventSource(existing_by_id.source),
+            severity=EventSeverity(existing_by_id.severity),
+            type=existing_by_id.type,
+            details=existing_by_id.details or {},
+            analyst=existing_by_id.analyst,
+        )
+
     analyst_payload = event_in.analyst
     severity_val = event_in.severity.value
     should_async_upgrade = False
@@ -370,7 +507,45 @@ async def ingest_event(
 
     # Mandatory PII & credential scrubbing before storage or AI model ingestion
     scrubbed_details = redact_data(event_in.details or {})
+    fingerprint = _compute_event_fingerprint(
+        event_in.source.value, event_in.type, scrubbed_details
+    )
+    scrubbed_details["fingerprint"] = fingerprint
+    scrubbed_details.setdefault("occurrence_count", 1)
     event_in.details = scrubbed_details
+
+    # Alert-storm deduplication within ALERT_DEDUP_WINDOW_SEC
+    dedup_window = settings.ALERT_DEDUP_WINDOW_SEC
+    if dedup_window > 0 and analyst_payload is None:
+        now_mono = time.monotonic()
+        cached = _recent_fingerprints.get(fingerprint)
+        if cached and (now_mono - cached[1]) <= dedup_window:
+            prev_record = await db.get(EventRecord, cached[0])
+            if prev_record:
+                updated_details = dict(prev_record.details or {})
+                updated_details["occurrence_count"] = int(updated_details.get("occurrence_count", 1)) + 1
+                updated_details["deduplicated"] = True
+                updated_details["last_seen"] = datetime.now(UTC).isoformat()
+                prev_record.details = updated_details
+                await db.commit()
+                await db.refresh(prev_record)
+                _recent_fingerprints[fingerprint] = (prev_record.id, now_mono)
+                dedup_out = Event(
+                    id=prev_record.id,
+                    ts=prev_record.ts,
+                    source=EventSource(prev_record.source),
+                    severity=EventSeverity(prev_record.severity),
+                    type=prev_record.type,
+                    details=prev_record.details or {},
+                    analyst=prev_record.analyst,
+                )
+                await ws_manager.broadcast({
+                    "type": "event_updated",
+                    "event": dedup_out.model_dump(mode="json")
+                })
+                return dedup_out
+            else:
+                _recent_fingerprints.pop(fingerprint, None)
 
     # Auto-run AI SOC Analyst triage on ingest if not already enriched
     if analyst_payload is None and event_in.source != EventSource.ANALYST:
@@ -394,25 +569,6 @@ async def ingest_event(
             if triage_result.get("severity"):
                 severity_val = triage_result["severity"]
 
-            # Record in immutable audit trail
-            try:
-                await record_audit_entry(
-                    session=db,
-                    action_type="AI_TRIAGE_PERFORMED",
-                    actor="AI_SOC_ANALYST",
-                    model_used=triage_result.get("provider", "deterministic-offline-rag"),
-                    verdict={
-                        "summary_en": triage_result.get("narrative_en"),
-                        "severity": severity_val,
-                        "mitre": triage_result.get("mitre_technique")
-                    },
-                    input_event_id=event_in.id,
-                    citations=triage_result.get("citations", []),
-                    human_approved=False
-                )
-            except Exception as audit_err:
-                logger.warning(f"Failed to record audit entry: {audit_err}")
-
             if is_neural_llm:
                 should_async_upgrade = True
         except Exception as e:
@@ -429,8 +585,40 @@ async def ingest_event(
     )
 
     db.add(record)
+    await db.flush()
+
+    if analyst_payload is not None and event_in.source != EventSource.ANALYST:
+        try:
+            await record_audit_entry(
+                session=db,
+                action_type="AI_TRIAGE_PERFORMED",
+                actor="AI_SOC_ANALYST",
+                model_used=analyst_payload.get("provider", "deterministic-offline-rag"),
+                verdict={
+                    "summary_en": analyst_payload.get("narrative_en"),
+                    "severity": severity_val,
+                    "mitre": analyst_payload.get("mitre_technique")
+                },
+                input_event_id=record.id,
+                citations=analyst_payload.get("citations", []),
+                human_approved=False,
+                commit=False,
+            )
+        except Exception as audit_err:
+            logger.warning(f"Failed to record audit entry: {audit_err}")
+
     await db.commit()
     await db.refresh(record)
+
+    # Update dedup cache with bounded capacity
+    if len(_recent_fingerprints) > 2000:
+        now_m = time.monotonic()
+        stale_fps = [k for k, (_, t0) in _recent_fingerprints.items() if now_m - t0 > max(dedup_window, 10)]
+        for k in stale_fps:
+            _recent_fingerprints.pop(k, None)
+        if len(_recent_fingerprints) > 2000:
+            _recent_fingerprints.clear()
+    _recent_fingerprints[fingerprint] = (record.id, time.monotonic())
 
     event_out = Event(
         id=record.id,
@@ -451,7 +639,7 @@ async def ingest_event(
 
     # Trigger asynchronous background upgrade if neural LLM is active
     if should_async_upgrade and raw_event_dict:
-        asyncio.create_task(upgrade_event_with_llm(record.id, raw_event_dict))
+        _track_task(asyncio.create_task(upgrade_event_with_llm(record.id, raw_event_dict)))
 
     return event_out
 
@@ -560,6 +748,7 @@ async def reset_demo(
     await db.execute(delete(EventRecord))
     await db.execute(delete(IncidentRecord))
     await db.commit()
+    _recent_fingerprints.clear()
     await ws_manager.broadcast({"type": "demo_reset"})
     return {"status": "ok", "message": "Demo state reset to clean slate"}
 

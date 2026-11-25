@@ -5,6 +5,7 @@ Exposes autonomous triage, 'Ask the Analyst', and incident correlation.
 
 import asyncio
 import json
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -12,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import desc, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from analyst.agents.advisor import response_advisor
@@ -236,6 +238,16 @@ async def get_knowledge_doc(doc_id: str):
     return doc
 
 
+def _parse_iso_dt(val: str | None) -> datetime | None:
+    if not val:
+        return None
+    try:
+        dt = datetime.fromisoformat(val)
+        return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+    except ValueError:
+        return None
+
+
 @router.get("/incidents", summary="Get correlated multi-stage attack incidents")
 async def list_incidents(
     limit: int = Query(100, ge=10, le=500),
@@ -265,6 +277,9 @@ async def list_incidents(
     for inc_data in correlated:
         inc_id = inc_data["incident_id"]
         ip = inc_data["source_ip"]
+        first_dt = _parse_iso_dt(inc_data.get("first_seen"))
+        last_dt = _parse_iso_dt(inc_data.get("last_seen"))
+        ev_ids = [str(e.get("id")) for e in inc_data.get("events", [])]
 
         rec_stmt = select(IncidentRecord).where(IncidentRecord.incident_id == inc_id)
         rec_result = await db.execute(rec_stmt)
@@ -288,17 +303,28 @@ async def list_incidents(
                 event_count=inc_data["event_count"],
                 summary_en=inc_data["summary_en"],
                 summary_bn=inc_data["summary_bn"],
-                event_ids=[str(e.get("id")) for e in inc_data.get("events", [])]
+                first_seen=first_dt,
+                last_seen=last_dt,
+                event_ids=ev_ids,
             )
             db.add(record)
-            await db.commit()
-            await db.refresh(record)
+            try:
+                await db.commit()
+                await db.refresh(record)
+            except IntegrityError:
+                await db.rollback()
+                rec_result = await db.execute(select(IncidentRecord).where(IncidentRecord.incident_id == inc_id))
+                record = rec_result.scalars().first()
+                if record is None:
+                    continue
         else:
             record.event_count = inc_data["event_count"]
             record.severity = inc_data["severity"]
             record.summary_en = inc_data["summary_en"]
             record.summary_bn = inc_data["summary_bn"]
-            record.event_ids = [str(e.get("id")) for e in inc_data.get("events", [])]
+            record.first_seen = first_dt or record.first_seen
+            record.last_seen = last_dt or record.last_seen
+            record.event_ids = ev_ids
             await db.commit()
             await db.refresh(record)
 
@@ -351,8 +377,10 @@ async def update_incident_status(
             "notes": payload.notes or "Status updated via SOC console"
         },
         human_approved=True,
-        operator_id=payload.operator_id
+        operator_id=payload.operator_id,
+        commit=False,
     )
+    await db.commit()
 
     # Broadcast status change to consoles
     await ws_manager.broadcast({

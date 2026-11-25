@@ -52,7 +52,7 @@ def parse_device_name_from_ua(user_agent: str) -> str:
 
 
 class ConnectionManager:
-    def __init__(self):
+    def __init__(self, max_sessions: int = 500, offline_session_ttl_sec: int = 3600):
         self.active_connections: set[WebSocket] = set()
         self.sessions: dict[str, dict[str, Any]] = {}
         self.lan_devices: dict[str, dict[str, Any]] = {}
@@ -60,6 +60,34 @@ class ConnectionManager:
         self.device_to_ws: dict[str, set[WebSocket]] = {}
         self._lan_scan_lock = asyncio.Lock()
         self._last_lan_scan: float = 0
+        self._bg_tasks: set[asyncio.Task[Any]] = set()
+        self.max_sessions = max_sessions
+        self.offline_session_ttl_sec = offline_session_ttl_sec
+
+    def _prune_stale_sessions(self) -> None:
+        now = time.time()
+        to_remove: list[str] = []
+        for dev_id, sess in self.sessions.items():
+            if sess.get("status") == "offline":
+                try:
+                    last_dt = datetime.fromisoformat(sess.get("last_seen", ""))
+                    if last_dt.tzinfo is None:
+                        last_dt = last_dt.replace(tzinfo=UTC)
+                    if now - last_dt.timestamp() > self.offline_session_ttl_sec:
+                        to_remove.append(dev_id)
+                except Exception:
+                    pass
+        for dev_id in to_remove:
+            self.sessions.pop(dev_id, None)
+        while len(self.sessions) > self.max_sessions:
+            offline_candidate = next(
+                (k for k, v in self.sessions.items() if v.get("status") == "offline"),
+                None,
+            )
+            if offline_candidate:
+                self.sessions.pop(offline_candidate, None)
+            else:
+                break
 
     def normalize_client_ip(self, raw_ip: str) -> tuple[str, bool]:
         """Normalize localhost / loopback to host's primary physical LAN IP."""
@@ -82,7 +110,9 @@ class ConnectionManager:
 
         # Trigger background LAN discovery if cache is cold (> 45s)
         if time.time() - self._last_lan_scan > 45:
-            asyncio.create_task(self.scan_and_refresh_lan(broadcast_after=False))
+            task = asyncio.create_task(self.scan_and_refresh_lan(broadcast_after=False))
+            self._bg_tasks.add(task)
+            task.add_done_callback(self._bg_tasks.discard)
 
         # Send welcome/handshake event including current devices snapshot
         try:
@@ -316,6 +346,7 @@ class ConnectionManager:
 
     def get_network_summary(self) -> dict[str, Any]:
         """Produce full network inventory summary for REST and WebSocket payloads."""
+        self._prune_stale_sessions()
         devices = self.get_unified_devices()
         local_ip = get_primary_lan_ip()
         gateway = get_default_gateway_ip()
@@ -364,7 +395,7 @@ class ConnectionManager:
                 dead_connections.add(connection)
 
         for dead in dead_connections:
-            self.active_connections.discard(dead)
+            await self.disconnect(dead)
 
 
 # Global singleton instance

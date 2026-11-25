@@ -10,8 +10,8 @@ from typing import Any
 
 
 @lru_cache(maxsize=16)
-def _parse_trusted_proxies(raw: str) -> tuple[tuple[ipaddress._BaseNetwork, ...], frozenset[str]]:
-    networks: list[ipaddress._BaseNetwork] = []
+def _parse_trusted_proxies(raw: str) -> tuple[tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...], frozenset[str]]:
+    networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
     literals: set[str] = set()
     for token in raw.split(","):
         item = token.strip().lower()
@@ -30,7 +30,7 @@ def _parse_trusted_proxies(raw: str) -> tuple[tuple[ipaddress._BaseNetwork, ...]
     return tuple(networks), frozenset(literals)
 
 
-def _ip_matches_trusted(ip_str: str, networks: tuple[ipaddress._BaseNetwork, ...], literals: frozenset[str]) -> bool:
+def _ip_matches_trusted(ip_str: str, networks: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...], literals: frozenset[str]) -> bool:
     normalized = ip_str.strip().lower()
     if normalized in literals:
         return True

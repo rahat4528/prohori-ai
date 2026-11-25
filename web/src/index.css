@@ -318,6 +318,12 @@ button {
   border: 1px solid var(--navy-alpha-25);
 }
 
+.severity-badge-info {
+  background: transparent;
+  color: var(--navy);
+  border: 1px dashed var(--navy-alpha-40);
+}
+
 /* Form Controls on Cream Surface */
 .input-control {
   background: var(--cream);

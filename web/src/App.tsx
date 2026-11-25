@@ -14,13 +14,21 @@ import { Shield, Lock, Cpu, BookOpen, ShieldAlert, Sparkles } from "lucide-react
 
 const isHttps = typeof window !== "undefined" && window.location.protocol === "https:";
 const defaultHost = typeof window !== "undefined" && window.location.hostname ? window.location.hostname : "localhost";
+const isStaticCloudHost =
+  typeof window !== "undefined" &&
+  !import.meta.env.VITE_API_BASE &&
+  (window.location.hostname.endsWith(".vercel.app") || window.location.hostname.endsWith(".pages.dev"));
 const API_BASE = import.meta.env.VITE_API_BASE || (isHttps ? `https://${defaultHost}:8000` : `http://${defaultHost}:8000`);
-const WS_URL = import.meta.env.VITE_WS_URL || (isHttps ? `wss://${defaultHost}:8000/stream` : `ws://${defaultHost}:8000/stream`);
 const API_KEY = import.meta.env.VITE_PROHORI_API_KEY || "";
+const RAW_WS_URL = import.meta.env.VITE_WS_URL || (isHttps ? `wss://${defaultHost}:8000/stream` : `ws://${defaultHost}:8000/stream`);
+const WS_URL = API_KEY
+  ? `${RAW_WS_URL}${RAW_WS_URL.includes("?") ? "&" : "?"}api_key=${encodeURIComponent(API_KEY)}`
+  : RAW_WS_URL;
 const CURRENT_YEAR = new Date().getFullYear();
 const jsonHeaders: Record<string, string> = API_KEY
   ? { "Content-Type": "application/json", "X-API-Key": API_KEY }
   : { "Content-Type": "application/json" };
+const authHeaders: Record<string, string> = API_KEY ? { "X-API-Key": API_KEY } : {};
 
 const DEMO_EVENT_SUITE: Array<{
   source: "honeypot" | "ratelimiter" | "scanner" | "analyst";
@@ -189,7 +197,7 @@ const INITIAL_DEMO_EVENTS: SecurityEvent[] = DEMO_EVENT_SUITE.slice(0, 4).map((s
 
 export const App: React.FC = () => {
   const [events, setEvents] = useState<SecurityEvent[]>(INITIAL_DEMO_EVENTS);
-  const [, setIncidents] = useState<Incident[]>([]);
+  const [incidents, setIncidents] = useState<Incident[]>([]);
   const [selectedEvent, setSelectedEvent] = useState<SecurityEvent | null>(INITIAL_DEMO_EVENTS[0] || null);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
   const [globalLanguage, setGlobalLanguage] = useState<"en" | "bn">("en");
@@ -290,8 +298,13 @@ export const App: React.FC = () => {
       if (isMounted) fetchTelemetry();
     });
 
-    let retryTimeout: any;
-    let pingInterval: any;
+    if (isStaticCloudHost) {
+      return;
+    }
+
+    let retryTimeout: ReturnType<typeof setTimeout> | undefined;
+    let pingInterval: ReturnType<typeof setInterval> | undefined;
+    let reconnectAttempt = 0;
 
     const connectWs = () => {
       try {
@@ -306,6 +319,7 @@ export const App: React.FC = () => {
 
         ws.onopen = () => {
           if (!isMounted) return;
+          reconnectAttempt = 0;
           setWsConnected(true);
 
           // Register client device session immediately on connect
@@ -321,7 +335,7 @@ export const App: React.FC = () => {
           } catch {}
 
           // Establish periodic heartbeat every 15s to prevent NAT / proxy / browser idle socket timeouts
-          clearInterval(pingInterval);
+          if (pingInterval) clearInterval(pingInterval);
           pingInterval = setInterval(() => {
             if (ws.readyState === WebSocket.OPEN) {
               try {
@@ -358,10 +372,12 @@ export const App: React.FC = () => {
               // Auto-select latest streamed event for instant feedback
               setSelectedEvent(data.event);
               fetch(`${API_BASE}/analyst/incidents`)
-                .then((r) => r.json())
-                .then((d) => setIncidents(d.incidents || []))
+                .then((r) => (r.ok ? r.json() : null))
+                .then((d) => {
+                  if (d?.incidents) setIncidents(d.incidents);
+                })
                 .catch(() => {});
-            } else if (data.type === "event_enriched" && data.event) {
+            } else if ((data.type === "event_enriched" || data.type === "event_updated") && data.event) {
               setEvents((prev) =>
                 prev.map((e) => (e.id === data.event.id ? data.event : e))
               );
@@ -383,11 +399,14 @@ export const App: React.FC = () => {
         };
 
         ws.onclose = () => {
-          clearInterval(pingInterval);
+          if (pingInterval) clearInterval(pingInterval);
           if (isMounted) {
             setWsConnected(false);
-            clearTimeout(retryTimeout);
-            retryTimeout = setTimeout(connectWs, 3000);
+            if (retryTimeout) clearTimeout(retryTimeout);
+            // Exponential backoff capped at 30s to avoid aggressive reconnect loops
+            const backoffMs = Math.min(30000, 3000 * Math.pow(2, reconnectAttempt));
+            reconnectAttempt += 1;
+            retryTimeout = setTimeout(connectWs, backoffMs);
           }
         };
 
@@ -397,11 +416,13 @@ export const App: React.FC = () => {
           } catch {}
         };
       } catch {
-        clearInterval(pingInterval);
+        if (pingInterval) clearInterval(pingInterval);
         if (isMounted) {
           setWsConnected(false);
-          clearTimeout(retryTimeout);
-          retryTimeout = setTimeout(connectWs, 3000);
+          if (retryTimeout) clearTimeout(retryTimeout);
+          const backoffMs = Math.min(30000, 3000 * Math.pow(2, reconnectAttempt));
+          reconnectAttempt += 1;
+          retryTimeout = setTimeout(connectWs, backoffMs);
         }
       }
     };
@@ -412,8 +433,8 @@ export const App: React.FC = () => {
 
     return () => {
       isMounted = false;
-      clearInterval(pingInterval);
-      clearTimeout(retryTimeout);
+      if (pingInterval) clearInterval(pingInterval);
+      if (retryTimeout) clearTimeout(retryTimeout);
       clearInterval(interval);
       if (wsRef.current) {
         try {
@@ -504,7 +525,8 @@ export const App: React.FC = () => {
   const handleRetriage = async (eventId: string) => {
     try {
       const resp = await fetch(`${API_BASE}/analyst/triage/${eventId}`, {
-        method: "POST"
+        method: "POST",
+        headers: authHeaders
       });
       if (resp.ok) {
         const updated = await resp.json();
@@ -522,8 +544,9 @@ export const App: React.FC = () => {
     target: string,
     actionType: string
   ): Promise<AuditConfirmation | void> => {
+    let resp: Response;
     try {
-      const resp = await fetch(`${API_BASE}/audit/approve`, {
+      resp = await fetch(`${API_BASE}/audit/approve`, {
         method: "POST",
         headers: jsonHeaders,
         body: JSON.stringify({
@@ -533,19 +556,6 @@ export const App: React.FC = () => {
           operator_id: "SOC_CONSOLE_OPERATOR"
         })
       });
-
-      if (resp.ok) {
-        const data: AuditConfirmation = await resp.json();
-        const actionKey = selectedEvent ? `${selectedEvent.id}_${target}` : actionId;
-        setApprovedMap((prev) => ({
-          ...prev,
-          [actionKey]: data,
-          [actionId]: data
-        }));
-        // Refresh incidents
-        fetchTelemetry();
-        return data;
-      }
     } catch (err) {
       console.warn("Backend API offline, applying client-side simulated countermeasure approval:", err);
       const simulatedApproval: AuditConfirmation = {
@@ -564,22 +574,42 @@ export const App: React.FC = () => {
       }));
       return simulatedApproval;
     }
+
+    if (!resp.ok) {
+      let detail = `Approval failed (HTTP ${resp.status})`;
+      try {
+        const errBody = await resp.json();
+        if (errBody?.detail) detail = String(errBody.detail);
+      } catch {}
+      throw new Error(detail);
+    }
+
+    const data: AuditConfirmation = await resp.json();
+    const actionKey = selectedEvent ? `${selectedEvent.id}_${target}` : actionId;
+    setApprovedMap((prev) => ({
+      ...prev,
+      [actionKey]: data,
+      [actionId]: data
+    }));
+    // Refresh incidents
+    fetchTelemetry();
+    return data;
   };
 
   // 6.5. Trigger On-Demand LAN Device Sweep
   const handleTriggerLanScan = useCallback(async () => {
-    try {
-      const res = await fetch(`${API_BASE}/devices/scan`, { method: "POST" });
-      if (res.ok) {
-        const data = await res.json();
-        if (data.devices) setConnectedDevices(data.devices);
-        if (data.local_ip) setLocalIp(data.local_ip);
-        if (data.default_gateway) setDefaultGateway(data.default_gateway);
-        if (data.subnet) setSubnet(data.subnet);
-      }
-    } catch (err) {
-      console.warn("LAN sweep failed:", err);
+    const res = await fetch(`${API_BASE}/devices/scan`, {
+      method: "POST",
+      headers: authHeaders
+    });
+    if (!res.ok) {
+      throw new Error(`LAN scan returned HTTP ${res.status}`);
     }
+    const data = await res.json();
+    if (data.devices) setConnectedDevices(data.devices);
+    if (data.local_ip) setLocalIp(data.local_ip);
+    if (data.default_gateway) setDefaultGateway(data.default_gateway);
+    if (data.subnet) setSubnet(data.subnet);
   }, []);
 
   // 7. Global Accessible Keyboard Shortcuts
@@ -690,6 +720,7 @@ export const App: React.FC = () => {
         {/* Right Column: Selected Alert Intelligence & Action Gate */}
         <div style={{ display: isMobile && activeMobileTab !== "analysis" ? "none" : "block" }}>
           <SelectedAlertPanel
+            key={selectedEvent?.id ?? "none"}
             event={selectedEvent}
             globalLanguage={globalLanguage}
             apiBase={API_BASE}
@@ -758,7 +789,11 @@ export const App: React.FC = () => {
             }}
           >
             <Cpu size={12} />
-            <span>Sovereign Engine: Llama 3.2 / Air-Gapped RAG (Online)</span>
+            <span>
+              {isBn
+                ? `সক্রিয় ক্যাম্পেইন: ${incidents.length} | সার্বভৌম ইঞ্জিন (অনলাইন)`
+                : `Correlated Campaigns: ${incidents.length} | Sovereign Engine (Online)`}
+            </span>
           </span>
         </div>
 

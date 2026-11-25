@@ -244,6 +244,7 @@ export const AlertList: React.FC<AlertListProps> = ({
             const mitre = ev.analyst?.mitre_technique;
             const mitreInfo = mitre ? getMitreFriendlyInfo(mitre, globalLanguage) : null;
             const formattedTime = ev.ts ? new Date(ev.ts).toLocaleTimeString() : "";
+            const occurrenceCount = Number(ev.details?.occurrence_count || 1);
 
             return (
               <article
@@ -295,9 +296,31 @@ export const AlertList: React.FC<AlertListProps> = ({
                     <span>{sev.label}</span>
                   </span>
 
-                  <span className="font-mono font-tabular" style={{ fontSize: "12px", color: "var(--navy-alpha-75)", fontWeight: 700 }}>
-                    {formattedTime}
-                  </span>
+                  <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                    {occurrenceCount > 1 && (
+                      <span
+                        className="font-mono font-tabular"
+                        style={{
+                          padding: "1px 6px",
+                          borderRadius: "4px",
+                          fontSize: "11px",
+                          fontWeight: 800,
+                          background: "var(--navy)",
+                          color: "var(--cream)"
+                        }}
+                        title={isBn ? `${occurrenceCount} বার পুনরাবৃত্তি হয়েছে` : `Grouped ${occurrenceCount} duplicate occurrences`}
+                      >
+                        &times;{occurrenceCount}
+                      </span>
+                    )}
+                    <span
+                      className="font-mono font-tabular"
+                      style={{ fontSize: "12px", color: "var(--navy-alpha-75)", fontWeight: 700 }}
+                      title={ev.ts ? `UTC: ${ev.ts}` : undefined}
+                    >
+                      {formattedTime}
+                    </span>
+                  </div>
                 </div>
 
                 {/* Main Friendly Attack Title */}

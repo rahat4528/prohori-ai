@@ -5,6 +5,7 @@ import type { AskResponse, KnowledgeDoc } from "../types";
 interface AskAnalystProps {
   apiBase: string;
   globalLanguage: "en" | "bn";
+  selectedTargetIp?: string;
 }
 
 const SAMPLE_QUERIES = [
@@ -45,7 +46,7 @@ const OFFLINE_CITATIONS: Record<string, KnowledgeDoc> = {
   }
 };
 
-export const AskAnalyst: React.FC<AskAnalystProps> = ({ apiBase, globalLanguage }) => {
+export const AskAnalyst: React.FC<AskAnalystProps> = ({ apiBase, globalLanguage, selectedTargetIp }) => {
   const [query, setQuery] = useState("");
   const [inputError, setInputError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -210,12 +211,17 @@ export const AskAnalyst: React.FC<AskAnalystProps> = ({ apiBase, globalLanguage 
 
   const handleApproveAction = async () => {
     try {
+      const apiKey = import.meta.env.VITE_PROHORI_API_KEY || "";
+      const reqHeaders: Record<string, string> = apiKey
+        ? { "Content-Type": "application/json", "X-API-Key": apiKey }
+        : { "Content-Type": "application/json" };
+      const targetIp = selectedTargetIp || "192.168.1.189";
       const resp = await fetch(`${apiBase}/audit/approve`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: reqHeaders,
         body: JSON.stringify({
           action_id: `ACT-ASK-${Date.now()}`,
-          target: "192.168.1.189",
+          target: targetIp,
           action_type: "FIREWALL_DROP_PERIMETER",
           operator_id: "SOC_CONSOLE_ANALYST"
         })

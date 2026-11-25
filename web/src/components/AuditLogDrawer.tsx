@@ -36,11 +36,19 @@ export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({
       if (isMounted) setLoading(true);
     });
     fetch(`${apiBase}/audit?limit=50`)
-      .then((r) => r.json())
-      .then((d) => {
-        if (isMounted) setLogs(d);
+      .then(async (r) => {
+        if (!r.ok) {
+          throw new Error(`Audit API returned HTTP ${r.status}`);
+        }
+        return r.json();
       })
-      .catch((e) => console.error("Error loading audit logs:", e))
+      .then((d) => {
+        if (isMounted) setLogs(Array.isArray(d) ? d : []);
+      })
+      .catch((e) => {
+        console.error("Error loading audit logs:", e);
+        if (isMounted) setLogs([]);
+      })
       .finally(() => {
         if (isMounted) setLoading(false);
       });

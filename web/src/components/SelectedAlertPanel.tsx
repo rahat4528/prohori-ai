@@ -222,9 +222,13 @@ export const SelectedAlertPanel: React.FC<SelectedAlertPanelProps> = ({
     setAskCitations([]);
 
     try {
+      const apiKey = import.meta.env.VITE_PROHORI_API_KEY || "";
+      const reqHeaders: Record<string, string> = apiKey
+        ? { "Content-Type": "application/json", "X-API-Key": apiKey }
+        : { "Content-Type": "application/json" };
       const response = await fetch(`${apiBase}/analyst/ask`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: reqHeaders,
         body: JSON.stringify({
           query: text,
           event_context: {

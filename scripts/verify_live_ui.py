@@ -61,7 +61,7 @@ async def run_live_verification():
         # ---------------------------------------------------------
         brand_locator = page.locator("header")
         run_demo_btn = page.locator("button:has-text('Run demo'), button:has-text('ডেমো চালান')").first
-        sovereign_badge = page.locator("header").locator("text=/Sovereign RAG|সার্বভৌম/").first
+        sovereign_badge = page.locator("header").locator("text=/Sovereign RAG|ollama-local|LLM:|সার্বভৌম/").first
 
         has_brand = await brand_locator.count() > 0
         has_run_demo = await run_demo_btn.count() > 0
@@ -108,9 +108,9 @@ async def run_live_verification():
         headline_text = await dossier_headline.inner_text() if await dossier_headline.count() > 0 else ""
 
         # Check Telemetry Grid items
-        has_ip = await dossier_region.locator("text=/Originating IP|উৎস আইপি/").count() > 0
-        has_surface = await dossier_region.locator("text=/Target Surface|লক্ষ্য পৃষ্ঠ/").count() > 0
-        has_volume = await dossier_region.locator("text=/Observed Volume|উইন্ডোতে প্রচেষ্টার সংখ্যা/").count() > 0
+        has_ip = await dossier_region.locator("text=/Attacker IP Address|Originating IP|উৎস আইপি/").count() > 0
+        has_surface = await dossier_region.locator("text=/Targeted URL|Targeted Application|Target Surface|টার্গেট করা সিস্টেম/").count() > 0
+        has_volume = await dossier_region.locator("text=/Number of Requests|Observed Volume|অনুরোধের সংখ্যা/").count() > 0
 
         step4_pass = (await dossier_headline.count() > 0 and has_ip and has_surface and has_volume)
         log_result(
@@ -127,12 +127,12 @@ async def run_live_verification():
         bn_toggle_btn = page.locator("button.segmented-btn:has-text('বাংলা')").first
         en_toggle_btn = page.locator("button.segmented-btn:has-text('English')").first
 
-        narrative_p = dossier_region.locator("p").first
-        text_en = await narrative_p.inner_text() if await narrative_p.count() > 0 else ""
+        narrative_box = dossier_region.locator("div.markdown-body").first
+        text_en = await narrative_box.inner_text() if await narrative_box.count() > 0 else ""
 
         await bn_toggle_btn.click()
         await asyncio.sleep(0.8)
-        text_bn = await narrative_p.inner_text() if await narrative_p.count() > 0 else ""
+        text_bn = await narrative_box.inner_text() if await narrative_box.count() > 0 else ""
 
         # Switch back to English
         await en_toggle_btn.click()
@@ -182,14 +182,14 @@ async def run_live_verification():
             await asyncio.sleep(0.6)
 
             # Confirm step
-            confirm_btn = dossier_region.locator("button:has-text('Confirm Containment'), button:has-text('হ্যাঁ, ব্লক কার্যকর করুন')").first
+            confirm_btn = dossier_region.locator("button:has-text('Yes, Block Attacker'), button:has-text('হ্যাঁ, ব্লক কার্যকর করুন')").first
             if await confirm_btn.count() > 0:
                 print("    - Operator confirmation modal presented. Confirming containment...")
                 await confirm_btn.click()
                 await asyncio.sleep(1.2)
 
                 # Check for verified active status
-                verified_card = dossier_region.locator("text=/Defense Verified|সফলভাবে কার্যকর/").first
+                verified_card = dossier_region.locator("text=/Attacker Blocked & Defense Verified|Defense Verified|আক্রমণকারী ব্লক হয়েছে/").first
                 audit_id_elem = dossier_region.locator("text=Audit ID:").first
                 action_id_elem = dossier_region.locator("text=Action ID:").first
 
@@ -231,7 +231,7 @@ async def run_live_verification():
         # STEP 9: Test 'Ask AI Analyst' Consultation
         # ---------------------------------------------------------
         print("\n[*] Testing 'Ask AI Analyst' with quick prompt chip...")
-        prompt_chip = dossier_region.locator("button:has-text('Primary vector?'), button:has-text('প্রাথমিক ভেক্টর?')").first
+        prompt_chip = dossier_region.locator("button:has-text('How dangerous is it?'), button:has-text('কতটা বিপজ্জনক?')").first
         ask_pass = False
         analyst_response_snippet = ""
 

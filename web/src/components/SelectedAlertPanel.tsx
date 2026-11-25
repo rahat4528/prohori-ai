@@ -606,7 +606,7 @@ export const SelectedAlertPanel: React.FC<SelectedAlertPanelProps> = ({
 
         {/* Markdown-Rendered Narrative */}
         <div style={{ maxWidth: "75ch", fontSize: "15px", lineHeight: 1.65, color: "var(--navy)" }}>
-          <MarkdownRenderer content={parsed.summaryText} />
+          <MarkdownRenderer content={parsed.summaryText} className="markdown-body" />
         </div>
       </div>
 

@@ -29,7 +29,8 @@ def set_sovereignty_mode(mode: str) -> dict[str, bool]:
     if normalized == "local":
         SOVEREIGNTY_STATE["local_mode"] = True
         SOVEREIGNTY_STATE["cloud_egress_blocked"] = True
-        os.environ["LLM_PROVIDER"] = os.getenv("LOCAL_LLM_BACKEND", "ollama")
+        local_backend = os.getenv("LOCAL_LLM_BACKEND", "").strip().lower()
+        os.environ["LLM_PROVIDER"] = local_backend if local_backend in ("ollama", "offline") else "offline"
     elif normalized == "cloud":
         SOVEREIGNTY_STATE["local_mode"] = False
         SOVEREIGNTY_STATE["cloud_egress_blocked"] = False

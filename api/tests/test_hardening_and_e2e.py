@@ -268,7 +268,14 @@ async def test_sovereignty_killswitch_and_provider_reload(monkeypatch, setup_db)
 
         togg_local = await client.post("/sovereignty/toggle", json={"mode": "local"})
         assert togg_local.status_code == 200
-        assert "ollama" in togg_local.json()["active_llm_backend"]
+        assert "deterministic-offline-rag" in togg_local.json()["active_llm_backend"]
+        assert "deterministic-offline-rag" in triage_agent.provider.provider_name
+
+        # When operator configures LOCAL_LLM_BACKEND=ollama, local toggle switches live to Ollama
+        monkeypatch.setenv("LOCAL_LLM_BACKEND", "ollama")
+        togg_ollama = await client.post("/sovereignty/toggle", json={"mode": "local"})
+        assert togg_ollama.status_code == 200
+        assert "ollama" in togg_ollama.json()["active_llm_backend"]
         assert "ollama" in triage_agent.provider.provider_name
 
 

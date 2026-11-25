@@ -484,14 +484,28 @@ async def test_ip_reachability(ip: str, timeout: float = 0.3) -> bool:
     return False
 
 
+def _resolve_hostname_sync(ip: str) -> str:
+    try:
+        return socket.gethostbyaddr(ip)[0]
+    except Exception:
+        return ""
+
+
+async def _resolve_hostname_async(ip: str, timeout: float = 0.4) -> str:
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(_resolve_hostname_sync, ip), timeout=timeout)
+    except Exception:
+        return ""
+
+
 async def discover_lan_endpoints() -> list[dict[str, Any]]:
     """
-    Perform a complete, honest LAN discovery pass.
-    Refreshes ARP cache, resolves hostnames, and identifies vendors for all devices.
+    Perform a complete, non-blocking LAN discovery pass.
+    Refreshes ARP cache, resolves hostnames concurrently off-loop, and identifies vendors.
     """
-    local_info = get_host_device_info()
+    local_info = await asyncio.to_thread(get_host_device_info)
     local_ip = local_info["ip"]
-    gateway_ip = get_default_gateway_ip()
+    gateway_ip = await asyncio.to_thread(get_default_gateway_ip)
 
     # Step 1: Rapid subnet sweep to prompt ARP population
     try:
@@ -499,8 +513,8 @@ async def discover_lan_endpoints() -> list[dict[str, Any]]:
     except Exception as e:
         logger.debug(f"Subnet sweep error: {e}")
 
-    # Step 2: Read OS ARP table
-    arp_entries = parse_system_arp_table()
+    # Step 2: Read OS ARP table off the event loop
+    arp_entries = await asyncio.to_thread(parse_system_arp_table)
     discovered: list[dict[str, Any]] = []
     seen_ips: set[str] = set()
 
@@ -521,23 +535,21 @@ async def discover_lan_endpoints() -> list[dict[str, Any]]:
     })
     seen_ips.add(local_ip)
 
-    # Process ARP entries
+    unique_entries: list[dict[str, str]] = []
     for entry in arp_entries:
         ip = entry["ip"]
-        if ip in seen_ips:
-            continue
-        seen_ips.add(ip)
+        if ip not in seen_ips:
+            seen_ips.add(ip)
+            unique_entries.append(entry)
 
+    hostnames = await asyncio.gather(
+        *[_resolve_hostname_async(entry["ip"]) for entry in unique_entries]
+    )
+
+    for entry, hostname in zip(unique_entries, hostnames, strict=True):
+        ip = entry["ip"]
         mac = entry["mac"]
         is_gw = (ip == gateway_ip)
-
-        # Hostname resolution
-        hostname = ""
-        try:
-            host_tuple = socket.gethostbyaddr(ip)
-            hostname = host_tuple[0]
-        except Exception:
-            pass
 
         vendor, dev_type = resolve_mac_vendor_and_type(mac, is_gateway=is_gw)
 

@@ -5,6 +5,7 @@ Telemetry never leaves the local machine.
 
 import logging
 import os
+import time
 
 import httpx
 
@@ -18,12 +19,17 @@ class OllamaProvider(LLMProvider):
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.timeout = timeout
+        self._unreachable_until: float = 0.0
 
     @property
     def provider_name(self) -> str:
         return f"ollama-local ({self.model})"
 
     async def generate(self, prompt: str, system_prompt: str = "", format: str | None = None) -> str:
+        now = time.monotonic()
+        if now < self._unreachable_until:
+            raise ConnectionError("Ollama circuit breaker open (server recently unreachable).")
+
         url = f"{self.base_url}/api/generate"
         num_predict = int(os.getenv("OLLAMA_NUM_PREDICT", "1000"))
         payload = {
@@ -40,11 +46,16 @@ class OllamaProvider(LLMProvider):
         if format == "json" or "json" in system_prompt.lower() or "json" in prompt.lower():
             payload["format"] = "json"
 
-        timeout_cfg = httpx.Timeout(self.timeout, connect=2.0)
-        async with httpx.AsyncClient(timeout=timeout_cfg) as client:
-            resp = await client.post(url, json=payload)
-            if resp.status_code != 200:
-                raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text}")
-            data = resp.json()
-            return data.get("response", "")
+        timeout_cfg = httpx.Timeout(self.timeout, connect=1.0)
+        try:
+            async with httpx.AsyncClient(timeout=timeout_cfg) as client:
+                resp = await client.post(url, json=payload)
+                if resp.status_code != 200:
+                    raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text}")
+                data = resp.json()
+                self._unreachable_until = 0.0
+                return data.get("response", "")
+        except (httpx.ConnectError, httpx.TimeoutException) as exc:
+            self._unreachable_until = time.monotonic() + 30.0
+            raise ConnectionError(f"Ollama unreachable at {self.base_url}: {exc}") from exc
 

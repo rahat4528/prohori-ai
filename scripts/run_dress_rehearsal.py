@@ -10,6 +10,7 @@ import json
 import sqlite3
 import time
 from pathlib import Path
+from typing import Any
 
 import httpx
 from playwright.async_api import async_playwright
@@ -39,7 +40,7 @@ def reset_database():
     return True
 
 async def run_story(page, run_number: int, width: int, height: int):
-    results = {
+    results: dict[str, Any] = {
         "run": run_number,
         "resolution": f"{width}x{height}",
         "steps": {},

@@ -105,7 +105,7 @@ class TargetAllowlistGuard:
         if cleaned in self.allowed_hosts:
             try:
                 addr_info = socket.getaddrinfo(cleaned, None, proto=socket.IPPROTO_TCP)
-                resolved_ips = {entry[4][0].split("%")[0] for entry in addr_info if entry[4]}
+                resolved_ips = {str(entry[4][0]).split("%")[0] for entry in addr_info if entry[4]}
                 for raw_ip in resolved_ips:
                     resolved = _unwrap_ip(ipaddress.ip_address(raw_ip))
                     if _is_blocked_metadata_ip(resolved):

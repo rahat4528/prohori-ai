@@ -6,6 +6,7 @@ with exact time slots, visual cues, and word-for-word spoken narration.
 
 import asyncio
 from pathlib import Path
+
 from playwright.async_api import async_playwright
 
 ROOT = Path(__file__).resolve().parent.parent

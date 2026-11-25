@@ -17,8 +17,10 @@ Visual Design:
 import asyncio
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
+
 from playwright.async_api import async_playwright
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -455,26 +457,36 @@ async def record_demo():
         print(f"\n[+] Raw recorded video: {video_path}")
         await browser.close()
 
-    # Move/standardize video name
+    # Move/standardize video name and transcode cleanly to MP4 only if ffmpeg is installed
     if video_path and os.path.exists(video_path):
+        ffmpeg_bin = shutil.which("ffmpeg")
         if not SHOW_TITLES:
             target_webm = BACKUP_DIR / "prohori_demo_without_titles_4k.webm"
             target_mp4 = BACKUP_DIR / "prohori_demo_without_titles_4k.mp4"
             shutil.copyfile(video_path, target_webm)
-            shutil.copyfile(video_path, target_mp4)
             size_mb = os.path.getsize(target_webm) / (1024 * 1024)
-            print(f"\n[SUCCESS] Version 2 (Without Titles) 4K Ultra HD Demo video saved!")
+            print("\n[SUCCESS] Version 2 (Without Titles) 4K Ultra HD Demo video saved!")
             print(f"  - WebM: {target_webm} ({size_mb:.2f} MB)")
-            print(f"  - MP4:  {target_mp4} ({size_mb:.2f} MB)")
         else:
             target_webm = BACKUP_DIR / "prohori_demo_with_titles_4k.webm"
             target_mp4 = BACKUP_DIR / "prohori_demo_with_titles_4k.mp4"
             shutil.copyfile(video_path, target_webm)
-            shutil.copyfile(video_path, target_mp4)
             size_mb = os.path.getsize(target_webm) / (1024 * 1024)
-            print(f"\n[SUCCESS] Version 1 (With Opening Title & Subtitles) 4K Ultra HD Demo video saved!")
+            print("\n[SUCCESS] Version 1 (With Opening Title & Subtitles) 4K Ultra HD Demo video saved!")
             print(f"  - WebM: {target_webm} ({size_mb:.2f} MB)")
-            print(f"  - MP4:  {target_mp4} ({size_mb:.2f} MB)")
+
+        if ffmpeg_bin:
+            subprocess.run(
+                [ffmpeg_bin, "-y", "-i", str(target_webm), "-c:v", "libx264", "-pix_fmt", "yuv420p", str(target_mp4)],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            if target_mp4.exists():
+                mp4_mb = os.path.getsize(target_mp4) / (1024 * 1024)
+                print(f"  - MP4:  {target_mp4} ({mp4_mb:.2f} MB) [transcoded via ffmpeg]")
+        else:
+            print("  - MP4 skipped (ffmpeg not found in PATH; WebM output is valid VP8/VP9).")
 
 
 if __name__ == "__main__":

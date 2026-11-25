@@ -29,7 +29,10 @@ async def record_demo():
     print(f"[*] Starting Playwright recording session. Output: {video_dir}")
 
     async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=True)
+        try:
+            browser = await p.chromium.launch(headless=True)
+        except Exception:
+            browser = await p.chromium.launch(channel="chrome", headless=True)
         context = await browser.new_context(
             viewport={"width": 1920, "height": 1080},
             record_video_dir=str(video_dir),

@@ -10,6 +10,7 @@ import os
 import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
+from starlette.background import BackgroundTask
 
 from .limiter import SlidingWindowRateLimiter
 from .middleware import RateLimitMiddleware
@@ -114,7 +115,7 @@ async def proxy_pass(request: Request, path: str):
             upstream_resp.aiter_raw(),
             status_code=upstream_resp.status_code,
             headers=resp_headers,
-            background=_close_upstream
+            background=BackgroundTask(_close_upstream)
         )
     except Exception:
         if upstream_resp is not None:

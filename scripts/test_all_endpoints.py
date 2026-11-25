@@ -1,12 +1,18 @@
 import json
+import os
 import urllib.error
 import urllib.request
+from typing import Any
 
-BASE_URL = "http://127.0.0.1:8000"
+BASE_URL = os.getenv("PROHORI_API_URL", "http://127.0.0.1:8000")
+API_KEY = os.getenv("PROHORI_API_KEY", "")
+
 
 def request(method, path, data=None, headers=None):
     if headers is None:
         headers = {}
+    if API_KEY:
+        headers["X-API-Key"] = API_KEY
     if data is not None and isinstance(data, (dict, list)):
         data_bytes = json.dumps(data).encode("utf-8")
         headers["Content-Type"] = "application/json"
@@ -16,9 +22,6 @@ def request(method, path, data=None, headers=None):
         data_bytes = data
     else:
         data_bytes = None
-    
-    # Use isolated IP so rate limiter doesn't block
-    headers["X-Forwarded-For"] = "192.168.100.55"
 
     req = urllib.request.Request(f"{BASE_URL}{path}", data=data_bytes, headers=headers, method=method)
     try:
@@ -31,7 +34,8 @@ def request(method, path, data=None, headers=None):
     except Exception as e:
         return 0, str(e)
 
-endpoints = [
+
+endpoints: list[tuple[str, str, dict[str, Any] | None, dict[str, Any] | None, dict[str, Any] | None]] = [
     # (method, path, valid_body, invalid_body, empty_body)
     ("GET", "/healthz", None, None, None),
     ("GET", "/docs", None, None, None),
@@ -43,15 +47,16 @@ endpoints = [
     ("GET", "/docs/security", None, None, None),
     ("GET", "/docs/lineage", None, None, None),
     ("GET", "/sovereignty/status", None, None, None),
-    ("POST", "/sovereignty/toggle", {"mode": "OFFLINE_LOCAL"}, {"mode": "INVALID_MODE"}, {}),
+    ("POST", "/sovereignty/toggle", {"mode": "local"}, {"mode": "INVALID_MODE"}, {}),
     ("GET", "/audit", None, None, None),
+    ("GET", "/devices", None, None, None),
+    ("GET", "/ratelimiter/denylist", None, None, None),
     ("POST", "/audit/approve", {
         "action_id": "act-101",
         "target": "198.51.100.99",
         "action_type": "IP_BLOCK",
-        "operator": "Orionids-SecOps",
-        "notes": "Verified brute force"
-    }, {"action_id": 123}, {}),
+        "operator_id": "Orionids-SecOps",
+    }, {"action_id": ""}, {}),
     ("GET", "/events", None, None, None),
     ("GET", "/events/00000000-0000-0000-0000-000000000000", None, None, None),
     ("POST", "/events", {

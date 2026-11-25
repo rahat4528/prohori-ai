@@ -8,13 +8,15 @@ from collections.abc import AsyncGenerator
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-from sqlalchemy.orm import declarative_base
+from sqlalchemy.orm import DeclarativeBase
 
 from .config import settings
 
 logger = logging.getLogger("prohori.db")
 
-Base = declarative_base()
+
+class Base(DeclarativeBase):
+    """Typed SQLAlchemy 2.0 declarative base."""
 
 # Configure async engine
 engine = create_async_engine(

@@ -85,7 +85,7 @@ async def trigger_triage(
             detail=f"Event with id '{event_id}' not found"
         )
 
-    event_dict = {
+    event_dict: dict[str, Any] = {
         "id": str(record.id),
         "ts": record.ts.isoformat() if record.ts else "",
         "source": record.source,
@@ -141,7 +141,7 @@ async def ask_analyst(payload: AskRequest, db: AsyncSession = Depends(get_db)):
     result = await db.execute(stmt)
     records = result.scalars().all()
 
-    recent_events = [
+    recent_events: list[dict[str, Any]] = [
         {
             "id": str(r.id),
             "ts": r.ts.isoformat() if r.ts else "",
@@ -154,7 +154,7 @@ async def ask_analyst(payload: AskRequest, db: AsyncSession = Depends(get_db)):
     ]
 
     answer_dict = await analyst_assistant.answer_question(
-        question=payload.query,
+        question=payload.query or "",
         recent_events=recent_events,
         language_override=payload.language,
         event_context=payload.event_context
@@ -170,7 +170,7 @@ async def ask_analyst_stream(payload: AskRequest, db: AsyncSession = Depends(get
     result = await db.execute(stmt)
     records = result.scalars().all()
 
-    recent_events = [
+    recent_events: list[dict[str, Any]] = [
         {
             "id": str(r.id),
             "ts": r.ts.isoformat() if r.ts else "",
@@ -183,7 +183,7 @@ async def ask_analyst_stream(payload: AskRequest, db: AsyncSession = Depends(get
     ]
 
     answer_dict = await analyst_assistant.answer_question(
-        question=payload.query,
+        question=payload.query or "",
         recent_events=recent_events,
         language_override=payload.language,
         event_context=payload.event_context
@@ -258,7 +258,7 @@ async def list_incidents(
     result = await db.execute(stmt)
     records = result.scalars().all()
 
-    events = [
+    events: list[dict[str, Any]] = [
         {
             "id": str(r.id),
             "ts": r.ts.isoformat() if r.ts else "",

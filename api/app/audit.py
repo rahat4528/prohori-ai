@@ -10,8 +10,9 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field
-from sqlalchemy import Boolean, Column, DateTime, Index, String
+from sqlalchemy import Boolean, DateTime, Index, String
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import Mapped, mapped_column
 
 from .database import Base
 from .db_models import GUID, CompatibleJSON
@@ -23,16 +24,16 @@ class AuditRecordModel(Base):
     """Immutable, append-only database record of AI and Operator actions."""
     __tablename__ = "audit_logs"
 
-    id = Column(GUID(), primary_key=True, default=uuid4)
-    ts = Column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC), index=True)
-    action_type = Column(String(50), nullable=False, index=True)
-    actor = Column(String(50), nullable=False, default="AI_ANALYST")
-    input_event_id = Column(GUID(), nullable=True, index=True)
-    model_used = Column(String(100), nullable=False)
-    citations = Column(CompatibleJSON(), nullable=True)
-    verdict = Column(CompatibleJSON(), nullable=False)
-    human_approved = Column(Boolean(), nullable=False, default=False)
-    operator_id = Column(String(100), nullable=True)
+    id: Mapped[UUID] = mapped_column(GUID(), primary_key=True, default=uuid4)
+    ts: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC), index=True)
+    action_type: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
+    actor: Mapped[str] = mapped_column(String(50), nullable=False, default="AI_ANALYST")
+    input_event_id: Mapped[UUID | None] = mapped_column(GUID(), nullable=True, index=True)
+    model_used: Mapped[str] = mapped_column(String(100), nullable=False)
+    citations: Mapped[list[str] | None] = mapped_column(CompatibleJSON(), nullable=True)
+    verdict: Mapped[dict[str, Any]] = mapped_column(CompatibleJSON(), nullable=False)
+    human_approved: Mapped[bool] = mapped_column(Boolean(), nullable=False, default=False)
+    operator_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
     __table_args__ = (
         Index("ix_audit_ts_action", "ts", "action_type"),

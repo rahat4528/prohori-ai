@@ -139,11 +139,13 @@ async def _prune_excess_events() -> None:
             total = (await session.execute(select(func.count(EventRecord.id)))).scalar_one()
             excess = total - max_events
             if excess > 0:
-                oldest_ids = (
-                    await session.execute(
-                        select(EventRecord.id).order_by(EventRecord.ts.asc()).limit(excess)
-                    )
-                ).scalars().all()
+                oldest_ids: list[UUID] = list(
+                    (
+                        await session.execute(
+                            select(EventRecord.id).order_by(EventRecord.ts.asc()).limit(excess)
+                        )
+                    ).scalars().all()
+                )
                 if oldest_ids:
                     await session.execute(delete(EventRecord).where(EventRecord.id.in_(oldest_ids)))
                     await session.commit()
@@ -412,7 +414,7 @@ async def get_root_knowledge_doc(doc_id: str):
 deterministic_triage_agent = TriageAgent(provider=DeterministicOfflineProvider())
 
 
-async def upgrade_event_with_llm(event_id: str, raw_event_dict: dict[str, Any]):
+async def upgrade_event_with_llm(event_id: UUID | str, raw_event_dict: dict[str, Any]):
     """Asynchronously upgrades an event with full neural LLM reasoning without blocking ingestion."""
     try:
         llm_result = await triage_agent.triage_event(raw_event_dict)

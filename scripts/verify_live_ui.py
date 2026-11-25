@@ -5,6 +5,7 @@ tests every core interactive feature, and captures step-by-step screenshots.
 """
 
 import asyncio
+import os
 from pathlib import Path
 
 from playwright.async_api import async_playwright
@@ -13,7 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCREENSHOTS_DIR = ROOT / "docs" / "screenshots" / "live_verification"
 SCREENSHOTS_DIR.mkdir(parents=True, exist_ok=True)
 
-TARGET_URL = "https://prohori-ai.vercel.app"
+TARGET_URL = os.getenv("PROHORI_UI_URL", "https://prohori-ai.vercel.app")
 
 async def run_live_verification():
     print("============================================================")
@@ -45,8 +46,9 @@ async def run_live_verification():
         # STEP 1: Initial Navigation & Page Load
         # ---------------------------------------------------------
         print("\n[*] Navigating to live deployment...")
-        resp = await page.goto(TARGET_URL, wait_until="networkidle", timeout=30000)
-        await asyncio.sleep(2)
+        resp = await page.goto(TARGET_URL, wait_until="load", timeout=30000)
+        await page.wait_for_selector("header", timeout=15000)
+        await asyncio.sleep(1.5)
         title = await page.title()
         status_code = resp.status if resp else 0
 

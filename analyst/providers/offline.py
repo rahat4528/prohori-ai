@@ -339,7 +339,11 @@ class DeterministicOfflineProvider(LLMProvider):
             or details.get("path")
             or "/admin/login"
         )
-        event_type = ctx.get("type") or (recent_events[0].get("type") if recent_events else "brute_force_suspected")
+        event_type = str(
+            ctx.get("type")
+            or (recent_events[0].get("type") if recent_events else "brute_force_suspected")
+            or "brute_force_suspected"
+        ).lower()
 
         # Determine MITRE technique and CWE
         if "ratelimit" in event_type or "blocked_request" in event_type:

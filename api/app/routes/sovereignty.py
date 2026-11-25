@@ -4,6 +4,7 @@ FastAPI Routes for Data Sovereignty, Local LLM Mode, and Immutable Audit Log
 
 import os
 from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
@@ -21,8 +22,13 @@ from ..connection_mgr import ws_manager
 from ..database import get_db
 from ..db_models import BlockedIPRecord, IncidentRecord
 
+if TYPE_CHECKING:
+    from sensors.ratelimiter.limiter import SlidingWindowRateLimiter
+
+default_limiter: "SlidingWindowRateLimiter | None"
 try:
-    from sensors.ratelimiter.limiter import default_limiter
+    from sensors.ratelimiter.limiter import default_limiter as _limiter
+    default_limiter = _limiter
 except ImportError:
     default_limiter = None
 

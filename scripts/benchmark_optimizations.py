@@ -121,7 +121,12 @@ async def run_variant(name: str, prompt: str, options: dict, keep_alive: str | N
 
 async def main():
     print("--- WARMING MODEL ---")
-    await run_variant("Warmup", "Ping", {"num_predict": 10})
+    try:
+        await run_variant("Warmup", "Ping", {"num_predict": 10})
+    except (httpx.ConnectError, httpx.TimeoutException) as exc:
+        print(f"[SKIP] Local Ollama server unreachable at http://localhost:11434 ({exc}).")
+        print("       Start Ollama with `ollama serve` and pull `llama3.2` to run GPU/CPU benchmarks.")
+        return
 
     results = []
 

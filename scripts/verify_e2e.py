@@ -10,6 +10,7 @@ import json
 import sys
 import time
 import uuid
+from typing import Any
 
 import httpx
 import websockets
@@ -20,7 +21,7 @@ HONEYPOT_URL = "http://127.0.0.1:8081"
 DISCOVERY_URL = "http://127.0.0.1:8083"
 WEB_URL = "http://localhost:3000"
 
-results = []
+results: list[dict[str, Any]] = []
 
 def record(test_name: str, passed: bool, detail: str = ""):
     status_str = "PASS" if passed else "FAIL"

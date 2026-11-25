@@ -5,12 +5,14 @@ Scans strictly allowlisted lab targets with graceful timeouts and banner grabbin
 
 import asyncio
 import logging
+import re
 from typing import Any
 
 from .cve_matcher import cve_matcher
-from .guard import allowlist_guard
+from .guard import TargetNotAllowlistedError, allowlist_guard
 
 logger = logging.getLogger("prohori.discovery.scanner")
+SAFE_HEADER_HOST_RE = re.compile(r"^[A-Za-z0-9._:\[\]-]+$")
 
 DEFAULT_PORTS = [21, 22, 80, 443, 3000, 5432, 8000, 8080, 8081, 8082]
 
@@ -30,9 +32,12 @@ COMMON_SERVICES = {
 
 async def scan_single_port(host: str, port: int, timeout: float = 0.5) -> dict[str, Any] | None:
     """Attempt non-invasive TCP connection to determine port state and grab banner."""
+    if not SAFE_HEADER_HOST_RE.fullmatch(host.strip()):
+        return None
+    safe_host = host.strip()
     try:
         reader, writer = await asyncio.wait_for(
-            asyncio.open_connection(host, port),
+            asyncio.open_connection(safe_host, port),
             timeout=timeout
         )
 
@@ -40,9 +45,9 @@ async def scan_single_port(host: str, port: int, timeout: float = 0.5) -> dict[s
         service_hint = COMMON_SERVICES.get(port, "unknown")
 
         try:
-            # If HTTP port, send non-invasive HEAD request
+            # If HTTP port, send non-invasive HEAD request with CRLF-safe Host header
             if service_hint in ("http", "https", "prohori_event_api", "deception_honeypot", "http_proxy", "react_web_console"):
-                writer.write(b"HEAD / HTTP/1.0\r\nHost: " + host.encode() + b"\r\n\r\n")
+                writer.write(b"HEAD / HTTP/1.0\r\nHost: " + safe_host.encode("ascii") + b"\r\n\r\n")
                 await writer.drain()
 
             # Read initial response / banner
@@ -75,19 +80,24 @@ async def scan_single_port(host: str, port: int, timeout: float = 0.5) -> dict[s
 
 async def scan_target(host: str, ports: list[int] | None = None) -> dict[str, Any]:
     """Scan an allowlisted target host for active ports, service banners, and CVEs."""
+    cleaned_host = host.strip()
+    if not SAFE_HEADER_HOST_RE.fullmatch(cleaned_host):
+        raise TargetNotAllowlistedError(
+            f"SECURITY BOUNDARY VIOLATION: Rejected malformed target '{host}'."
+        )
     # Step 1: Enforce allowlist boundary strictly
-    allowlist_guard.verify_or_raise(host)
+    allowlist_guard.verify_or_raise(cleaned_host)
 
     target_ports = ports or DEFAULT_PORTS
-    logger.info(f"Initiating defensive scan on allowlisted target '{host}' ({len(target_ports)} ports)...")
+    logger.info(f"Initiating defensive scan on allowlisted target '{cleaned_host}' ({len(target_ports)} ports)...")
 
-    tasks = [scan_single_port(host, p) for p in target_ports]
+    tasks = [scan_single_port(cleaned_host, p) for p in target_ports]
     results = await asyncio.gather(*tasks)
 
     open_services = [r for r in results if r is not None]
 
     return {
-        "target": host,
+        "target": cleaned_host,
         "allowlist_verified": True,
         "ports_scanned": len(target_ports),
         "open_ports_count": len(open_services),

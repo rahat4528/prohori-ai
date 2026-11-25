@@ -5,12 +5,15 @@ Scans strictly allowlisted internal hosts, discovers active services,
 enriches findings with CVE vulnerabilities, and emits security events to the Prohori Event API.
 """
 
+import asyncio
 import logging
 import os
+import secrets
 from datetime import UTC, datetime
+from typing import Any
 
 import httpx
-from fastapi import FastAPI, HTTPException, status
+from fastapi import Depends, FastAPI, Header, HTTPException, status
 from pydantic import BaseModel, Field, field_validator
 
 from .guard import TargetNotAllowlistedError, allowlist_guard
@@ -26,6 +29,22 @@ app = FastAPI(
 )
 
 EVENT_API_URL = os.getenv("EVENT_API_URL", "http://localhost:8000")
+_background_tasks: set[asyncio.Task[Any]] = set()
+
+
+async def verify_discovery_api_key(
+    x_api_key: str | None = Header(default=None, alias="X-API-Key")
+) -> None:
+    """Opt-in X-API-Key check matching core Event API when PROHORI_API_KEY is set."""
+    configured = (os.getenv("PROHORI_API_KEY") or "").strip()
+    if not configured:
+        return
+    if not x_api_key or not secrets.compare_digest(x_api_key, configured):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or missing X-API-Key header. Access denied.",
+            headers={"WWW-Authenticate": "ApiKey"}
+        )
 
 
 class ScanRequest(BaseModel):
@@ -100,28 +119,32 @@ async def emit_discovery_events(scan_results: dict):
 
 
 @app.post("/scan", summary="Perform defensive port & vulnerability scan on allowlisted host")
-async def execute_scan(req: ScanRequest):
+async def execute_scan(
+    req: ScanRequest,
+    _: None = Depends(verify_discovery_api_key),
+):
     """Initiates port discovery and CVE matching on target host.
 
     Target MUST be within configured allowlist or request is refused.
     """
     try:
         results = await scan_target(req.target, req.ports)
-        # Asynchronously forward findings to Event API
-        import asyncio
-        asyncio.create_task(emit_discovery_events(results))
+        # Track asynchronously forwarded findings cleanly
+        task = asyncio.create_task(emit_discovery_events(results))
+        _background_tasks.add(task)
+        task.add_done_callback(_background_tasks.discard)
         return results
     except TargetNotAllowlistedError as e:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=str(e)
-        )
-    except Exception as e:
-        logger.error(f"Error during scan: {e}")
+        ) from e
+    except Exception:
+        logger.exception("Error during defensive asset scan")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Scan error: {e!s}"
-        )
+            detail="Scan failed due to an internal error."
+        ) from None
 
 
 @app.get("/allowlist", summary="View configured target allowlist")

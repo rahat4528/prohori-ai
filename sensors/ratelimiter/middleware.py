@@ -5,13 +5,17 @@ Emits security events to the Prohori Event API whenever a client is rate-limited
 
 import asyncio
 import logging
+import os
 from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
+
+from sensors.ip_utils import extract_client_ip
 
 from .limiter import LimiterDecision, SlidingWindowRateLimiter
 
@@ -24,24 +28,18 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         app,
         limiter: SlidingWindowRateLimiter | None = None,
         event_api_url: str = "http://localhost:8000",
-        event_callback: Callable[[dict], None] | None = None,
-        exempt_paths: list | None = None
+        event_callback: Callable[[dict], Any] | None = None,
+        exempt_paths: list[str] | None = None
     ):
         super().__init__(app)
         self.limiter = limiter or SlidingWindowRateLimiter()
         self.event_api_url = event_api_url
         self.event_callback = event_callback
         self.exempt_paths = exempt_paths or ["/healthz", "/docs", "/openapi.json", "/stream"]
+        self._bg_tasks: set[asyncio.Task[Any]] = set()
 
     def get_client_ip(self, request: Request) -> str:
-        # Check X-Forwarded-For or custom test client header
-        forwarded = request.headers.get("x-forwarded-for")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
-        client_header = request.headers.get("x-client-ip")
-        if client_header:
-            return client_header.strip()
-        return request.client.host if request.client else "127.0.0.1"
+        return extract_client_ip(request, default_host="127.0.0.1")
 
     async def emit_block_event(self, ip: str, path: str, decision: LimiterDecision):
         """Send blocked_request event to Event API."""
@@ -74,9 +72,17 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
                 logger.warning(f"Error executing internal event callback: {e}")
 
         # Otherwise send via HTTP to Event API
+        headers = {"Content-Type": "application/json"}
+        api_key = (os.getenv("PROHORI_API_KEY") or "").strip()
+        if api_key:
+            headers["X-API-Key"] = api_key
         try:
             async with httpx.AsyncClient(timeout=2.0) as client:
-                await client.post(f"{self.event_api_url}/events", json=event_payload)
+                await client.post(
+                    f"{self.event_api_url}/events",
+                    json=event_payload,
+                    headers=headers,
+                )
                 logger.info(f"Emitted ratelimiter event for {ip} -> {decision.escalation}")
         except Exception as e:
             logger.warning(f"Could not forward ratelimiter event to {self.event_api_url}: {e}")
@@ -92,8 +98,10 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         decision = self.limiter.evaluate(client_ip, path)
 
         if not decision.allowed:
-            # Emit telemetry
-            asyncio.create_task(self.emit_block_event(client_ip, path, decision))
+            # Emit telemetry while keeping task reference until completion
+            task = asyncio.create_task(self.emit_block_event(client_ip, path, decision))
+            self._bg_tasks.add(task)
+            task.add_done_callback(self._bg_tasks.discard)
 
             headers = {
                 "Retry-After": str(decision.retry_after),

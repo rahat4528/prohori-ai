@@ -78,7 +78,9 @@ def test_allowlist_and_denylist():
 
 
 @pytest.mark.asyncio
-async def test_middleware_integration():
+async def test_middleware_integration(monkeypatch):
+    monkeypatch.setenv("TRUSTED_PROXY_IPS", "127.0.0.1")
+    monkeypatch.setenv("ALLOW_CLIENT_IP_HEADER", "true")
     test_app = FastAPI()
     limiter = SlidingWindowRateLimiter(window_seconds=10, max_requests=2, temp_block_seconds=5)
 

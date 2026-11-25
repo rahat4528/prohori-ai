@@ -8,6 +8,8 @@ Any off-list scan attempt is immediately rejected and recorded in the audit log.
 import ipaddress
 import logging
 import os
+import re
+import socket
 
 logger = logging.getLogger("prohori.discovery.guard")
 
@@ -21,13 +23,40 @@ DEFAULT_ALLOWLIST = [
     "10.10.10.0/24"
 ]
 
+# Unconditionally blocked SSRF / cloud-metadata destinations
+BLOCKED_METADATA_HOSTS = {
+    "169.254.169.254",
+    "metadata.google.internal",
+    "metadata.goog",
+    "metadata",
+    "fd00:ec2::254",
+}
+BLOCKED_LINK_LOCAL_NETS = (
+    ipaddress.ip_network("169.254.0.0/16"),
+    ipaddress.ip_network("fe80::/10"),
+)
+SAFE_HOST_PATTERN = re.compile(r"^[A-Za-z0-9._:\[\]-]+$")
+
 
 class TargetNotAllowlistedError(Exception):
     """Raised when an unauthorized scan target is supplied."""
 
 
+def _unwrap_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> ipaddress.IPv4Address | ipaddress.IPv6Address:
+    if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
+        return ip_obj.ipv4_mapped
+    return ip_obj
+
+
+def _is_blocked_metadata_ip(ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    unwrapped = _unwrap_ip(ip_obj)
+    if str(unwrapped).lower() in BLOCKED_METADATA_HOSTS:
+        return True
+    return any(unwrapped in net for net in BLOCKED_LINK_LOCAL_NETS)
+
+
 class TargetAllowlistGuard:
-    def __init__(self, allowed_targets: list[str] = None):
+    def __init__(self, allowed_targets: list[str] | None = None):
         env_allowlist = os.getenv("DISCOVERY_ALLOWLIST")
         if env_allowlist:
             self.allowlist_raw = [t.strip() for t in env_allowlist.split(",") if t.strip()]
@@ -43,10 +72,9 @@ class TargetAllowlistGuard:
                     self.allowed_networks.append(ipaddress.ip_network(item, strict=False))
                 else:
                     self.allowed_hosts.add(item.lower())
-                    # Also try as /32 or /128 IP
                     try:
-                        ip_obj = ipaddress.ip_address(item)
-                        self.allowed_networks.append(ipaddress.ip_network(f"{item}/{32 if ip_obj.version == 4 else 128}"))
+                        ip_obj = _unwrap_ip(ipaddress.ip_address(item))
+                        self.allowed_networks.append(ipaddress.ip_network(ip_obj))
                     except ValueError:
                         pass
             except Exception as e:
@@ -54,22 +82,42 @@ class TargetAllowlistGuard:
 
     def is_allowed(self, target: str) -> bool:
         """Evaluate if target host/IP is strictly within configured defensive allowlist."""
-        target = target.strip().lower()
+        cleaned = target.strip().lower()
+        if cleaned.startswith("[") and cleaned.endswith("]"):
+            cleaned = cleaned[1:-1]
 
-        # Direct host match
-        if target in self.allowed_hosts:
-            return True
+        if not cleaned or len(cleaned) > 255 or not SAFE_HOST_PATTERN.fullmatch(cleaned):
+            return False
 
-        # Check IP address / CIDR
+        if cleaned in BLOCKED_METADATA_HOSTS:
+            return False
+
+        # Check IP address / CIDR (including IPv4-mapped IPv6 unwrapping)
         try:
-            target_ip = ipaddress.ip_address(target)
-            for net in self.allowed_networks:
-                if target_ip in net:
-                    return True
+            target_ip = _unwrap_ip(ipaddress.ip_address(cleaned))
+            if _is_blocked_metadata_ip(target_ip):
+                return False
+            return any(target_ip in net for net in self.allowed_networks)
         except ValueError:
-            # Target is a hostname (e.g. localhost, lab-node)
-            if target in ("localhost", "127.0.0.1", "::1"):
-                return True
+            pass
+
+        # Hostname match: verify exact host entry and prevent DNS rebinding to metadata/off-list IPs
+        if cleaned in self.allowed_hosts:
+            try:
+                addr_info = socket.getaddrinfo(cleaned, None, proto=socket.IPPROTO_TCP)
+                resolved_ips = {entry[4][0].split("%")[0] for entry in addr_info if entry[4]}
+                for raw_ip in resolved_ips:
+                    resolved = _unwrap_ip(ipaddress.ip_address(raw_ip))
+                    if _is_blocked_metadata_ip(resolved):
+                        return False
+                    if cleaned == "localhost" and resolved.is_loopback:
+                        continue
+                    if not any(resolved in net for net in self.allowed_networks):
+                        return False
+            except socket.gaierror:
+                # Non-DNS internal container aliases ("api", "db", mock hostnames) pass exact allowlist
+                pass
+            return True
 
         return False
 

@@ -8,11 +8,24 @@ and emits security events to the Prohori Event API.
 import os
 
 import httpx
-from fastapi import FastAPI, Request, Response
-from starlette.responses import StreamingResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from .limiter import SlidingWindowRateLimiter
 from .middleware import RateLimitMiddleware
+
+HOP_BY_HOP_HEADERS = {
+    "host",
+    "connection",
+    "keep-alive",
+    "proxy-authenticate",
+    "proxy-authorization",
+    "te",
+    "trailers",
+    "transfer-encoding",
+    "upgrade",
+    "content-length",
+}
 
 app = FastAPI(
     title="Prohori API Abuse Guard Service",
@@ -40,6 +53,17 @@ app.add_middleware(
 )
 
 
+@app.get("/healthz")
+async def healthz():
+    """Standalone sensor liveness check (independent of upstream availability)."""
+    return {
+        "status": "ok",
+        "sensor": "ratelimiter",
+        "active_blocks": len(limiter.blocks),
+        "active_denylist": len(limiter.denylist),
+    }
+
+
 @app.get("/guard/status")
 async def guard_status():
     return {
@@ -47,20 +71,26 @@ async def guard_status():
         "sensor": "ratelimiter",
         "window_seconds": limiter.window_seconds,
         "max_requests": limiter.max_requests,
-        "active_blocks": len(limiter.blocks)
+        "active_blocks": len(limiter.blocks),
+        "active_denylist": len(limiter.denylist),
     }
 
 
 @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"])
 async def proxy_pass(request: Request, path: str):
     """Transparently forward allowed requests to upstream target."""
-    target_url = f"{UPSTREAM_URL}/{path}"
-    headers = dict(request.headers)
-    headers.pop("host", None)
+    normalized_path = path.lstrip("/")
+    target_url = f"{UPSTREAM_URL.rstrip('/')}/{normalized_path}"
+    headers = {
+        k: v
+        for k, v in request.headers.items()
+        if k.lower() not in HOP_BY_HOP_HEADERS
+    }
 
     body = await request.body()
 
     client = httpx.AsyncClient(timeout=10.0)
+    upstream_resp = None
     try:
         upstream_req = client.build_request(
             method=request.method,
@@ -70,17 +100,28 @@ async def proxy_pass(request: Request, path: str):
             content=body
         )
         upstream_resp = await client.send(upstream_req, stream=True)
+        resp_headers = {
+            k: v
+            for k, v in upstream_resp.headers.items()
+            if k.lower() not in HOP_BY_HOP_HEADERS
+        }
+
+        async def _close_upstream():
+            await upstream_resp.aclose()
+            await client.aclose()
+
         return StreamingResponse(
             upstream_resp.aiter_raw(),
             status_code=upstream_resp.status_code,
-            headers=dict(upstream_resp.headers),
-            background=client.aclose
+            headers=resp_headers,
+            background=_close_upstream
         )
-    except Exception as e:
+    except Exception:
+        if upstream_resp is not None:
+            await upstream_resp.aclose()
         await client.aclose()
-        return Response(
-            content=f'{{"error": "Upstream connection error", "details": "{e!s}"}}',
+        return JSONResponse(
             status_code=502,
-            media_type="application/json"
+            content={"error": "upstream_connection_error", "message": "Upstream service unreachable."}
         )
 

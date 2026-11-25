@@ -10,16 +10,22 @@ import re
 from typing import Any
 
 # Regex patterns for sensitive data
-EMAIL_REGEX = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Z|a-z]{2,}\b")
+EMAIL_REGEX = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 JWT_REGEX = re.compile(r"eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
 BEARER_REGEX = re.compile(r"Bearer\s+[A-Za-z0-9_\-\.=]+", re.IGNORECASE)
-API_KEY_REGEX = re.compile(r"(?:api[_-]?key|secret|token|password|auth)[\s:=]+['\"]?([A-Za-z0-9_\-\.]{8,})['\"]?", re.IGNORECASE)
-GENERIC_SECRET_REGEX = re.compile(r"\b(?:ghp_[a-zA-Z0-9]{36}|AKIA[0-9A-Z]{16}|sk-[a-zA-Z0-9]{20,})\b")
+API_KEY_REGEX = re.compile(
+    r"(?:api[_-]?key|secret|client[_-]?secret|access[_-]?token|refresh[_-]?token|token|password|passwd|pwd)\s*[:=]\s*['\"]?([A-Za-z0-9_\-\.@!$%^&*]{6,})['\"]?",
+    re.IGNORECASE,
+)
+GENERIC_SECRET_REGEX = re.compile(
+    r"\b(?:ghp_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9_]{20,}|AKIA[0-9A-Z]{16}|sk-ant-[a-zA-Z0-9_-]{20,}|sk-[a-zA-Z0-9]{20,}|gsk_[a-zA-Z0-9]{20,}|AIza[0-9A-Za-z\-_]{35})\b"
+)
 
 # Sensitive dictionary keys to immediately redact values of
 SENSITIVE_KEYS = {
     "password", "passwd", "pwd", "password_tried", "secret", "api_key",
-    "token", "access_token", "refresh_token", "private_key", "authorization"
+    "token", "access_token", "refresh_token", "private_key", "authorization",
+    "client_secret", "api_secret"
 }
 
 
@@ -32,7 +38,9 @@ def redact_string(text: str) -> str:
     text = JWT_REGEX.sub("[REDACTED_JWT_TOKEN]", text)
     # Redact Bearer tokens
     text = BEARER_REGEX.sub("Bearer [REDACTED_TOKEN]", text)
-    # Redact generic secrets (GitHub, AWS, OpenAI)
+    # Redact explicit key=value / secret=value assignments
+    text = API_KEY_REGEX.sub(lambda m: m.group(0).replace(m.group(1), "[REDACTED_CREDENTIAL]"), text)
+    # Redact provider/platform API keys (GitHub, AWS, OpenAI, Anthropic, Groq, Gemini)
     text = GENERIC_SECRET_REGEX.sub("[REDACTED_API_SECRET]", text)
     # Redact emails
     text = EMAIL_REGEX.sub("[REDACTED_EMAIL]", text)

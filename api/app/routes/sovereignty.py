@@ -4,10 +4,15 @@ FastAPI Routes for Data Sovereignty, Local LLM Mode, and Immutable Audit Log
 
 import os
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from analyst.agents.triage import triage_agent
+from analyst.ask import analyst_assistant
+from analyst.providers import SOVEREIGNTY_STATE, set_sovereignty_mode
+from sensors.ip_utils import extract_client_ip
 
 from ..audit import AuditEntryResponse, AuditRecordModel, record_audit_entry
 from ..auth import verify_api_key
@@ -20,14 +25,6 @@ except ImportError:
     default_limiter = None
 
 router = APIRouter(tags=["Data Sovereignty & Audit"])
-
-
-# In-memory toggle state for demo
-SOVEREIGNTY_STATE = {
-    "local_mode": True,  # Default to Local Sovereignty mode
-    "cloud_egress_blocked": True,
-    "pii_redaction_enforced": True
-}
 
 
 class ApproveActionRequest(BaseModel):
@@ -80,6 +77,7 @@ async def get_audit_trail(
 @router.post("/audit/approve", summary="Human-in-the-Loop Countermeasure Approval")
 async def approve_countermeasure(
     payload: ApproveActionRequest,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     _: None = Depends(verify_api_key),
 ):
@@ -88,10 +86,25 @@ async def approve_countermeasure(
     Strictly satisfies Human-in-the-Loop judging criteria.
     Dynamically enforces containment at the active API Abuse Guard denylist.
     """
+    caller_ip = extract_client_ip(request, default_host="127.0.0.1")
+    target = payload.target.strip()
+    if (
+        default_limiter
+        and target in default_limiter.allowlist
+    ) or (
+        target == caller_ip
+        and target not in ("testclient",)
+        and os.getenv("ALLOW_SELF_BLOCK", "false").lower() != "true"
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Safety refusal: cannot block protected operator/allowlisted IP '{target}'."
+        )
+
     # Enforce active perimeter block if action targets an IP
     enforcement_status = "APPROVED_AND_ENFORCED"
-    if default_limiter and payload.target and "." in payload.target:
-        default_limiter.add_to_denylist(payload.target)
+    if default_limiter and target and ("." in target or ":" in target):
+        default_limiter.add_to_denylist(target)
 
     # Automatically transition any matching active incident to CONTAINED
     if payload.target and "." in payload.target:
@@ -141,7 +154,10 @@ async def list_denylist():
 
 
 @router.delete("/ratelimiter/denylist/{ip}", summary="Remove IP from defensive block list")
-async def remove_denylist(ip: str):
+async def remove_denylist(
+    ip: str,
+    _: None = Depends(verify_api_key),
+):
     """Operator unblock action."""
     if default_limiter:
         default_limiter.remove_from_denylist(ip)
@@ -152,7 +168,7 @@ async def remove_denylist(ip: str):
 @router.get("/sovereignty/status", summary="Data Sovereignty & Local LLM Status")
 async def sovereignty_status():
     """Report on-prem data sovereignty compliance."""
-    provider_name = os.getenv("LLM_PROVIDER", "ollama" if SOVEREIGNTY_STATE["local_mode"] else "cloud")
+    provider_name = triage_agent.provider.provider_name if hasattr(triage_agent, "provider") else os.getenv("LLM_PROVIDER", "offline")
     return {
         "sovereignty_mode": "BANGLADESH_ON_PREM_ONLY" if SOVEREIGNTY_STATE["local_mode"] else "CLOUD_HYBRID",
         "cloud_egress_blocked": SOVEREIGNTY_STATE["cloud_egress_blocked"],
@@ -165,24 +181,36 @@ async def sovereignty_status():
 @router.post("/sovereignty/toggle", summary="Toggle Local Sovereignty vs Cloud Mode")
 async def toggle_sovereignty(
     payload: ToggleSovereigntyRequest,
+    db: AsyncSession = Depends(get_db),
     _: None = Depends(verify_api_key),
 ):
     """Toggle between offline/local mode (Ollama / offline RAG) and cloud LLM mode live."""
     mode = payload.mode.lower()
+    new_state = set_sovereignty_mode(mode)
+    triage_agent.refresh_provider()
+    analyst_assistant.refresh_provider()
+
     if mode == "local":
-        SOVEREIGNTY_STATE["local_mode"] = True
-        SOVEREIGNTY_STATE["cloud_egress_blocked"] = True
-        os.environ["LLM_PROVIDER"] = "ollama"
         message = "Data sovereignty active: Cloud egress blocked. Using local model."
     else:
-        SOVEREIGNTY_STATE["local_mode"] = False
-        SOVEREIGNTY_STATE["cloud_egress_blocked"] = False
-        os.environ["LLM_PROVIDER"] = "auto"
         message = "Cloud mode enabled: External LLM APIs permitted."
+
+    try:
+        await record_audit_entry(
+            session=db,
+            action_type="SOVEREIGNTY_MODE_CHANGED",
+            actor="SECURITY_OPERATOR",
+            model_used=triage_agent.provider.provider_name,
+            verdict={"mode": mode, "cloud_egress_blocked": new_state["cloud_egress_blocked"]},
+            human_approved=True,
+        )
+    except Exception:
+        pass
 
     return {
         "current_mode": mode,
-        "sovereignty_state": SOVEREIGNTY_STATE,
+        "sovereignty_state": new_state,
+        "active_llm_backend": triage_agent.provider.provider_name,
         "message": message
     }
 

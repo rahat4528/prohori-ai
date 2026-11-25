@@ -22,6 +22,11 @@ class GeminiProvider(LLMProvider):
         return f"gemini ({self.model})"
 
     async def generate(self, prompt: str, system_prompt: str = "", format: str | None = None) -> str:
+        from analyst.providers import is_cloud_egress_blocked
+
+        if is_cloud_egress_blocked():
+            raise PermissionError("External Gemini API egress blocked by local data-sovereignty policy.")
+
         url = f"{self.endpoint}?key={self.api_key}"
 
         contents = []

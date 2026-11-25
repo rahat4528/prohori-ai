@@ -40,9 +40,10 @@ from analyst.agents.triage import TriageAgent, triage_agent
 from analyst.providers.offline import DeterministicOfflineProvider
 from analyst.redaction import redact_data
 from knowledge.retriever import kb_retriever
+from sensors.ip_utils import extract_client_ip, is_trusted_https_request
 
 from .audit import record_audit_entry
-from .auth import verify_api_key
+from .auth import verify_api_key, verify_ws_api_key
 from .config import settings
 from .connection_mgr import ws_manager
 from .database import AsyncSessionLocal, check_db_health, get_db, init_db
@@ -124,6 +125,16 @@ app = FastAPI(
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     """Enforce standard defensive HTTP security headers on all responses."""
+    _DOC_PATHS = (
+        "/docs",
+        "/redoc",
+        "/pitchdeck",
+        "/presentation",
+        "/architecture",
+        "/data",
+        "/security",
+    )
+
     async def dispatch(self, request: Request, call_next):
         response: Response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
@@ -131,7 +142,18 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["X-XSS-Protection"] = "1; mode=block"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "geolocation=(), camera=(), microphone=()"
-        if request.url.scheme == "https" or request.headers.get("x-forwarded-proto") == "https":
+        path = request.url.path
+        if any(path.startswith(p) for p in self._DOC_PATHS):
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+                "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; img-src 'self' data:; "
+                "frame-ancestors 'none'; base-uri 'self'"
+            )
+        else:
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+            )
+        if is_trusted_https_request(request):
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         return response
 
@@ -156,11 +178,12 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
         }
     )
 
-# CORS configuration
+# CORS configuration (never pair wildcard '*' origins with allow_credentials=True)
+_allow_creds = "*" not in settings.CORS_ORIGINS
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
-    allow_credentials=True,
+    allow_credentials=_allow_creds,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -233,7 +256,9 @@ async def root():
             "events": "/events",
             "analyst_ask": "/analyst/ask",
             "incidents": "/analyst/incidents",
-            "audit_log": "/audit/log"
+            "audit": "/audit",
+            "sovereignty": "/sovereignty/status",
+            "devices": "/devices"
         }
     }
 
@@ -528,7 +553,8 @@ async def get_event(
     summary="Reset demo state to clean slate"
 )
 async def reset_demo(
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(verify_api_key),
 ):
     """Clear events and incidents so the stage demo can start with an empty alert list."""
     await db.execute(delete(EventRecord))
@@ -555,7 +581,9 @@ async def list_connected_devices():
     tags=["Connected Devices"],
     summary="Trigger an immediate on-demand LAN sweep and device refresh"
 )
-async def trigger_lan_scan():
+async def trigger_lan_scan(
+    _: None = Depends(verify_api_key),
+):
     """Performs an immediate subnet sweep + ARP table refresh and broadcasts updates."""
     await ws_manager.scan_and_refresh_lan(broadcast_after=True)
     return ws_manager.get_network_summary()
@@ -568,13 +596,11 @@ async def trigger_lan_scan():
 )
 async def register_device_http(
     payload: DeviceRegisterRequest,
-    request: Request
+    request: Request,
+    _: None = Depends(verify_api_key),
 ):
     """Registers a client device session over HTTP."""
-    client_ip = request.client.host if request.client else "127.0.0.1"
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        client_ip = forwarded.split(",")[0].strip()
+    client_ip = extract_client_ip(request, default_host="127.0.0.1")
     ua = payload.user_agent or request.headers.get("user-agent", "")
 
     device = await ws_manager.register_device_http(
@@ -593,10 +619,11 @@ async def register_device_http(
 @app.websocket("/stream")
 async def event_stream(websocket: WebSocket):
     """WebSocket endpoint broadcasting newly ingested events and connected device state in real-time."""
-    client_ip = websocket.client.host if websocket.client else "127.0.0.1"
-    forwarded = websocket.headers.get("x-forwarded-for")
-    if forwarded:
-        client_ip = forwarded.split(",")[0].strip()
+    if not verify_ws_api_key(websocket):
+        await websocket.close(code=1008, reason="Unauthorized")
+        return
+
+    client_ip = extract_client_ip(websocket, default_host="127.0.0.1")
     user_agent = websocket.headers.get("user-agent", "")
 
     await ws_manager.connect(websocket, client_ip=client_ip, user_agent=user_agent)

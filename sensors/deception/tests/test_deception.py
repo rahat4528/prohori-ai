@@ -44,7 +44,8 @@ async def test_honeypot_login_rejection():
 
 
 @pytest.mark.asyncio
-async def test_honeypot_brute_force_detection():
+async def test_honeypot_brute_force_detection(monkeypatch):
+    monkeypatch.setenv("TRUSTED_PROXY_IPS", "127.0.0.1")
     deception_settings.SIMULATED_DELAY_SEC = 0.0
     deception_settings.BRUTE_FORCE_THRESHOLD = 3
 

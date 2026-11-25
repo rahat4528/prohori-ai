@@ -11,10 +11,13 @@ import asyncio
 import logging
 import os
 from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 from fastapi import FastAPI, Form, Request, status
 from fastapi.responses import HTMLResponse, JSONResponse
+
+from sensors.ip_utils import extract_client_ip
 
 from .config import deception_settings
 from .tracker import InteractionTracker
@@ -32,6 +35,7 @@ tracker = InteractionTracker(
     window_seconds=deception_settings.BRUTE_FORCE_WINDOW_SEC,
     threshold=deception_settings.BRUTE_FORCE_THRESHOLD
 )
+_background_tasks: set[asyncio.Task[Any]] = set()
 
 HTML_LOGIN_PAGE = """<!DOCTYPE html>
 <html lang="en">
@@ -87,11 +91,8 @@ async def emit_security_event(event_payload: dict):
 
 
 def get_client_ip(request: Request) -> str:
-    """Extract client IP, taking X-Forwarded-For into account."""
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "127.0.0.1"
+    """Extract client IP safely (only trusting X-Forwarded-For from TRUSTED_PROXY_IPS)."""
+    return extract_client_ip(request, default_host="127.0.0.1")
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -129,8 +130,9 @@ async def simulated_login_attempt(
         except Exception:
             pass
 
-    username = username or "<unspecified>"
-    password = password or "<unspecified>"
+    username = str(username or "<unspecified>")[:256]
+    password = str(password or "<unspecified>")[:256]
+    user_agent = str(user_agent)[:256]
 
     # Track attempts from this IP to detect brute-force patterns
     attempt_count, is_brute_force = tracker.record_attempt(client_ip)
@@ -158,8 +160,10 @@ async def simulated_login_attempt(
     # Simulate realistic authentication processing time
     await asyncio.sleep(deception_settings.SIMULATED_DELAY_SEC)
 
-    # Emit telemetry asynchronously
-    asyncio.create_task(emit_security_event(event_payload))
+    # Emit telemetry asynchronously while holding task reference
+    task = asyncio.create_task(emit_security_event(event_payload))
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
 
     return JSONResponse(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -195,7 +199,9 @@ async def simulated_recon_trap(request: Request):
         }
     }
 
-    asyncio.create_task(emit_security_event(event_payload))
+    task = asyncio.create_task(emit_security_event(event_payload))
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
 
     return JSONResponse(
         status_code=status.HTTP_404_NOT_FOUND,

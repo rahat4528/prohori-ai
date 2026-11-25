@@ -22,6 +22,11 @@ class GroqProvider(LLMProvider):
         return f"groq ({self.model})"
 
     async def generate(self, prompt: str, system_prompt: str = "", format: str | None = None) -> str:
+        from analyst.providers import is_cloud_egress_blocked
+
+        if is_cloud_egress_blocked():
+            raise PermissionError("External Groq API egress blocked by local data-sovereignty policy.")
+
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json"

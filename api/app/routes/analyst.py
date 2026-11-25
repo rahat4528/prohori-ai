@@ -21,6 +21,7 @@ from analyst.ask import analyst_assistant
 from knowledge.retriever import kb_retriever
 
 from ..audit import record_audit_entry
+from ..auth import verify_api_key
 from ..connection_mgr import ws_manager
 from ..database import get_db
 from ..db_models import EventRecord, IncidentRecord
@@ -63,7 +64,11 @@ class IncidentStatusUpdate(BaseModel):
 
 
 @router.post("/triage/{event_id}", response_model=Event, summary="Trigger autonomous AI triage on an event")
-async def trigger_triage(event_id: UUID, db: AsyncSession = Depends(get_db)):
+async def trigger_triage(
+    event_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(verify_api_key),
+):
     """Analyze a specific event using RAG grounding over MITRE ATT&CK & CVEs.
 
     Writes bilingual incident narrative and recommendations back to the event.
@@ -312,7 +317,8 @@ async def list_incidents(
 async def update_incident_status(
     incident_id: str,
     payload: IncidentStatusUpdate,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(verify_api_key),
 ):
     """Update incident containment/resolution status and log to audit trail."""
     stmt = select(IncidentRecord).where(IncidentRecord.incident_id == incident_id)

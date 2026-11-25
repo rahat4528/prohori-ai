@@ -28,7 +28,14 @@ CRITICAL RULES:
 
 class TriageAgent:
     def __init__(self, provider: LLMProvider | None = None):
+        self._explicit_provider = provider is not None
         self.provider = provider or get_llm_provider()
+
+    def refresh_provider(self) -> LLMProvider:
+        """Reload active provider after sovereignty or env configuration changes."""
+        if not self._explicit_provider:
+            self.provider = get_llm_provider()
+        return self.provider
 
     async def triage_event(self, event_data: dict[str, Any]) -> dict[str, Any]:
         """Perform autonomous, grounded triage on an ingested event."""

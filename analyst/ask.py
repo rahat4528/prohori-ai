@@ -10,7 +10,7 @@ from typing import Any
 
 from analyst.providers import LLMProvider, get_llm_provider
 from analyst.providers.offline import DeterministicOfflineProvider
-from analyst.redaction import redact_string
+from analyst.redaction import redact_data, redact_string, sanitize_for_analyst
 from knowledge.retriever import kb_retriever
 
 logger = logging.getLogger("prohori.analyst.ask")
@@ -23,7 +23,14 @@ def is_bangla_text(text: str) -> bool:
 
 class AnalystAssistant:
     def __init__(self, provider: LLMProvider | None = None):
+        self._explicit_provider = provider is not None
         self.provider = provider or get_llm_provider()
+
+    def refresh_provider(self) -> LLMProvider:
+        """Reload active provider after sovereignty or env configuration changes."""
+        if not self._explicit_provider:
+            self.provider = get_llm_provider()
+        return self.provider
 
     async def answer_question(
         self,
@@ -33,16 +40,18 @@ class AnalystAssistant:
         event_context: dict[str, Any] | None = None
     ) -> dict[str, Any]:
         """Answer free-text security question grounded in target event, telemetry, and MITRE/CVE knowledge."""
-        # Scrub question of potential PII
+        # Scrub question and all telemetry context of PII/credentials before RAG or LLM calls
         clean_question = redact_string(question)
+        clean_recent = [sanitize_for_analyst(ev) for ev in recent_events]
 
         # Determine target language
         target_lang = language_override or ("bn" if is_bangla_text(clean_question) else "en")
 
-        # Prioritize target event context
-        target_event = event_context or (recent_events[0] if recent_events else {})
+        # Prioritize target event context (scrubbed)
+        raw_target = event_context or (clean_recent[0] if clean_recent else {})
+        target_event = sanitize_for_analyst(raw_target)
         event_type = target_event.get("type", "unknown")
-        details = target_event.get("details", {})
+        details = redact_data(target_event.get("details", {}))
         query_terms = f"{clean_question} {event_type} {json.dumps(details)}"
 
         # Retrieve matching knowledge items
@@ -59,7 +68,7 @@ class AnalystAssistant:
         referenced_event_ids = []
         if target_event.get("id"):
             referenced_event_ids.append(str(target_event["id"]))
-        for ev in recent_events[:4]:
+        for ev in clean_recent[:4]:
             ev_id = str(ev.get("id", ""))
             if ev_id and ev_id not in referenced_event_ids:
                 referenced_event_ids.append(ev_id)
@@ -72,7 +81,7 @@ class AnalystAssistant:
             answer_text, cited_ids = self.provider.generate_answer(
                 question=clean_question,
                 event_context=target_event,
-                recent_events=recent_events,
+                recent_events=clean_recent,
                 target_lang=target_lang,
                 retrieved_docs=retrieved_docs
             )
@@ -139,7 +148,7 @@ Cite relevant MITRE ATT&CK techniques (e.g. [T1110.001], [T1499.002]) or CVEs.
             answer_text, cited_ids = offline_prov.generate_answer(
                 question=clean_question,
                 event_context=target_event,
-                recent_events=recent_events,
+                recent_events=clean_recent,
                 target_lang=target_lang,
                 retrieved_docs=retrieved_docs
             )

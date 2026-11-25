@@ -14,6 +14,7 @@ COPY sensors/deception/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY sensors/__init__.py ./sensors/__init__.py
+COPY sensors/ip_utils.py ./sensors/ip_utils.py
 COPY sensors/deception/ ./sensors/deception/
 
 EXPOSE 8081

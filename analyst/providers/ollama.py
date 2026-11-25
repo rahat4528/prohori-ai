@@ -40,7 +40,8 @@ class OllamaProvider(LLMProvider):
         if format == "json" or "json" in system_prompt.lower() or "json" in prompt.lower():
             payload["format"] = "json"
 
-        async with httpx.AsyncClient(timeout=self.timeout) as client:
+        timeout_cfg = httpx.Timeout(self.timeout, connect=2.0)
+        async with httpx.AsyncClient(timeout=timeout_cfg) as client:
             resp = await client.post(url, json=payload)
             if resp.status_code != 200:
                 raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text}")

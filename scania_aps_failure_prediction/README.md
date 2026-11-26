@@ -4,6 +4,16 @@
 
 ---
 
+## Repository & Branch Location
+
+This project lives inside the `scania_aps_failure_prediction/` directory on the **`scania-aps-prediction`** branch of **`prohori-ai`**:
+
+- **Repository URL:** `https://github.com/rahat4528/prohori-ai.git`
+- **Required Branch:** `scania-aps-prediction` *(Note: the `main` branch contains only the separate Prohori AI security platform; `scania_aps_failure_prediction/` exists on `scania-aps-prediction`.)*
+- **Subproject Root:** `scania_aps_failure_prediction/`
+
+---
+
 ## Problem
 
 Heavy Scania trucks rely on the **Air Pressure System (APS)** to power critical safety and drivetrain systems including braking and gear shifting. On the official UCI **APS Failure at Scania Trucks** dataset (IDA 2016 Industrial Challenge), APS failures are rare (`1,000` positive cases out of `60,000` training trucks, `1.67%`), making raw classification accuracy deeply misleading: predicting every truck healthy yields `98.33%` accuracy while missing 100% of failures.
@@ -50,42 +60,128 @@ Evaluated on the held-out official test set (`16,000` trucks: `15,625` healthy, 
 ## Project Files
 
 ```text
-C:\diu\scania_aps_failure_prediction\
+scania_aps_failure_prediction/
 ├── scania_aps_failure_prediction.ipynb   # Executed end-to-end ML notebook (Sections 1-15)
 ├── aps_failure_training_set.csv          # Official UCI training set (60,000 rows, 171 cols)
 ├── aps_failure_test_set.csv              # Official UCI test set (16,000 rows, 171 cols)
 ├── aps_failure_description.txt           # Official UCI dataset description & GPLv3 license
 ├── requirements.txt                      # Core required Python dependencies
-├── README.md                             # Project documentation (this file)
-├── PITCH_SCRIPT.md                       # 3-minute hackathon pitch script
+├── .gitignore                            # Keeps .venv/, __pycache__/, checkpoints untracked
+├── README.md                             # Project setup, config, and maintenance guide
+├── PITCH_SCRIPT.md                       # 3-minute hackathon pitch script (~366 spoken words)
 └── SLIDE_OUTLINE.md                      # 6-slide presentation deck outline
 ```
 
 ---
 
-## How to Run
+## Setup & How to Run (From a Fresh Clone)
 
-### 1. Required Files
-Ensure `aps_failure_training_set.csv` and `aps_failure_test_set.csv` sit in the same folder as `scania_aps_failure_prediction.ipynb` (already present in this folder), or edit `TRAIN_PATH` / `TEST_PATH` in Section 2's single configuration block.
+### 1. Prerequisites
+- **Git** (`2.40+`)
+- **Python** (`3.11+`, verified on **Python 3.13**)
+- **Disk Space:** ~200 MB free (for repository CSVs and `.venv`)
 
-### 2. Install Dependencies
-Only the five core libraries (`numpy`, `pandas`, `matplotlib`, `seaborn`, `scikit-learn`) are required; optional packages (`imbalanced-learn`, `xgboost`, `lightgbm`) are gracefully skipped if missing.
+### 2. Clone the Repository & Enter the Project Folder
+Both datasets (`aps_failure_training_set.csv` and `aps_failure_test_set.csv`) are pre-bundled in the `scania-aps-prediction` branch:
 
 ```powershell
-cd C:\diu\scania_aps_failure_prediction
+git clone -b scania-aps-prediction https://github.com/rahat4528/prohori-ai.git
+cd prohori-ai/scania_aps_failure_prediction
+```
+
+### 3. Create `.venv` & Install Dependencies
+Only the five core libraries (`numpy`, `pandas`, `matplotlib`, `seaborn`, `scikit-learn`) are required by `requirements.txt`. Add `ipykernel` and `nbconvert` to execute the notebook from the CLI (or add `jupyter` too if launching JupyterLab/Notebook in a browser):
+
+**Windows (PowerShell):**
+```powershell
 python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-# If not running inside an existing Jupyter/VS Code kernel environment:
-.\.venv\Scripts\python.exe -m pip install jupyter ipykernel nbconvert
+.\.venv\Scripts\python.exe -m pip install ipykernel nbconvert
+# Optional: also install 'jupyter' if you want browser-based JupyterLab/Notebook UI:
+# .\.venv\Scripts\python.exe -m pip install jupyter
 ```
 
-### 3. Execute the Notebook (Top-to-Bottom)
-- **In Jupyter / VS Code:** Open `scania_aps_failure_prediction.ipynb`, select the Python environment, and click **Restart & Run All**.
-- **From Command Line:**
-```powershell
-.\.venv\Scripts\jupyter-nbconvert.exe --to notebook --execute --inplace --ExecutePreprocessor.timeout=600 scania_aps_failure_prediction.ipynb
+**macOS / Linux (`bash` / `zsh`):**
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+pip install ipykernel nbconvert
 ```
-- **Expected Runtime:** Approximately **3.5 to 5 minutes** on a modern laptop (`3.86 minutes` / `231.6s` verified in clean end-to-end execution).
+
+### 4. Execute the Notebook (Top-to-Bottom)
+- **Headless CLI Execution (Recommended & Verified):**
+  The notebook uses the portable `python3` kernelspec. Invoke `-m nbconvert` directly through the virtual environment Python so global `PATH` Jupyter installations are never picked up accidentally:
+
+  **Windows (PowerShell):**
+  ```powershell
+  .\.venv\Scripts\python.exe -m nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=600 scania_aps_failure_prediction.ipynb
+  ```
+
+  **macOS / Linux (`bash` / `zsh`, with `.venv` activated):**
+  ```bash
+  .venv/bin/python -m nbconvert --to notebook --execute --inplace --ExecutePreprocessor.timeout=600 scania_aps_failure_prediction.ipynb
+  ```
+
+- **Interactive Execution (VS Code / JupyterLab):**
+  1. Open `scania_aps_failure_prediction.ipynb`.
+  2. Select the local `.venv` Python interpreter (**Select Kernel -> Python Environments -> `.venv`**).
+  3. Run **Restart & Run All**.
+
+- **Expected Runtime:** Typically **~4 to 8 minutes** depending on CPU core count and background load (`231.6s` / `3.86 min` baseline, up to `472.5s` / `7.87 min` under load — verified well within the 600s timeout on Windows 16-thread CPU).
+
+---
+
+## Environment Variables & Configuration
+
+### Environment Variables
+- **Required Environment Variables:** **None.** Unlike the separate Prohori AI SOC web platform at the repository root (whose `.env.example` does **not** apply here), `scania_aps_failure_prediction` runs 100% standalone offline with zero `.env` files, API keys, or cloud credentials.
+- **Optional Runtime Variables (Troubleshooting / CI only):**
+  - `PYTHONUTF8=1` — Forces UTF-8 stdout/file I/O on older Windows consoles.
+  - `MPLBACKEND=Agg` — Explicitly selects non-GUI Matplotlib rendering on headless Linux servers without a display.
+  - `OMP_NUM_THREADS=4` — Optional OpenMP thread cap if running alongside heavy background workloads.
+
+### Notebook Configuration Constants (Section 2)
+All tunable pipeline settings live in the single configuration block in **Cell 2** of `scania_aps_failure_prediction.ipynb`:
+
+| Constant | Default Value | Purpose |
+| --- | --- | --- |
+| `TRAIN_PATH` | `Path("aps_failure_training_set.csv")` | Training CSV path (auto-resolves from `scania_aps_failure_prediction/` or repo root) |
+| `TEST_PATH` | `Path("aps_failure_test_set.csv")` | Held-out test CSV path (quarantined until Section 10) |
+| `RANDOM_STATE` | `42` | Global seed for NumPy, `train_test_split`, CV folds, Random Forest, HGB, and sampling |
+| `COST_FP` | `10` | Cost penalty for one unnecessary workshop inspection (False Positive) |
+| `COST_FN` | `500` | Cost penalty for one missed roadside APS failure (False Negative) |
+| `MISSING_THRESHOLD` | `0.70` | Drop sensors missing strictly more than 70% of training rows |
+| `VARIANCE_THRESHOLD` | `1e-5` | Drop near-constant training sensors (removes constant `cd_000`) |
+| `CORR_THRESHOLD` | `0.95` | Greedily drop redundant sensors with pairwise `\|Pearson r\| > 0.95` |
+
+---
+
+## Maintenance & Verification Guide
+
+1. **Customizing Costs or Paths Safely:**
+   Edit `COST_FP`, `COST_FN`, `TRAIN_PATH`, or `TEST_PATH` only in Section 2 of `scania_aps_failure_prediction.ipynb`, then restart and execute all cells top-to-bottom. Never use `X_test`/`y_test` in Sections 4–9 (model selection and threshold tuning must stay strictly inside `X_train`/`X_val`).
+2. **Optional ML Libraries (`imbalanced-learn`, `xgboost`, `lightgbm`):**
+   To benchmark `SMOTE`, `XGBClassifier`, or `LGBMClassifier` live instead of skipping them via `try/except`, install them inside `.venv`:
+   ```powershell
+   .\.venv\Scripts\python.exe -m pip install imbalanced-learn xgboost lightgbm
+   ```
+3. **Post-Edit Quality Checks:**
+   - Execute the full notebook cleanly and confirm sequential `execution_count` `1..17` with `0` errors.
+   - If maintaining within the parent `prohori-ai` repository, run `ruff check .` from the repo root to verify notebook import formatting and lint compliance (`0` errors expected).
+
+---
+
+## Troubleshooting
+
+| Symptom / Error | Cause | Fix |
+| --- | --- | --- |
+| `NoSuchKernel: No such kernel named ...` | Notebook metadata points to a custom kernel absent on clean machines | Resolved: notebook uses portable `python3` kernel; run via `.venv` Python `-m nbconvert` (or pass `--ExecutePreprocessor.kernel_name=python3`). |
+| `ModuleNotFoundError: No module named 'sklearn'` during `nbconvert` | Running `python -m jupyter nbconvert` unactivated can invoke another global `jupyter` on `PATH` | Run `.\.venv\Scripts\python.exe -m nbconvert ...` (Windows) or activate `.venv` first (`source .venv/bin/activate`). |
+| `Activate.ps1 cannot be loaded because running scripts is disabled` | Windows PowerShell default `ExecutionPolicy` blocks activation scripts | Either invoke `.\.venv\Scripts\python.exe` directly (no activation needed) or run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`. |
+| `FileNotFoundError` for CSV files | Running outside repo root or missing CSV files | Ensure you `cd prohori-ai/scania_aps_failure_prediction` (or keep `aps_failure_*.csv` in that folder). |
 
 ---
 

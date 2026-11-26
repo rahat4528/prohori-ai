@@ -11,6 +11,8 @@ scikit-learn>=1.4
 # lightgbm>=4.0
 
 # Notebook runner / kernel tools (needed only if not already in your Jupyter environment)
+# Minimal headless CLI execution: pip install ipykernel nbconvert
+# Optional browser UI (adds JupyterLab/Classic Notebook): pip install jupyter ipykernel nbconvert
 # jupyter>=1.0
 # ipykernel>=6.29
 # nbconvert>=7.16

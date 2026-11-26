@@ -1,0 +1,16 @@
+# Required core libraries (scania_aps_failure_prediction.ipynb)
+numpy>=1.26
+pandas>=2.1
+matplotlib>=3.8
+seaborn>=0.13
+scikit-learn>=1.4
+
+# Optional libraries (handled via try/except inside the notebook; not required)
+# imbalanced-learn>=0.12
+# xgboost>=2.0
+# lightgbm>=4.0
+
+# Notebook runner / kernel tools (needed only if not already in your Jupyter environment)
+# jupyter>=1.0
+# ipykernel>=6.29
+# nbconvert>=7.16

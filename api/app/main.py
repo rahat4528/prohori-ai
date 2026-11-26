@@ -7,7 +7,6 @@ import asyncio
 import hashlib
 import json
 import logging
-import os
 import sys
 import time
 from contextlib import asynccontextmanager
@@ -45,7 +44,7 @@ from knowledge.retriever import kb_retriever
 from sensors.ip_utils import extract_client_ip, is_trusted_https_request
 
 from .audit import record_audit_entry
-from .auth import verify_api_key, verify_ws_api_key
+from .auth import get_configured_api_key, verify_api_key, verify_ws_api_key
 from .config import settings
 from .connection_mgr import ws_manager
 from .database import AsyncSessionLocal, check_db_health, get_db, init_db
@@ -159,11 +158,16 @@ async def _prune_excess_events() -> None:
 async def lifespan(app: FastAPI):
     """Application lifespan manager to initialize DB and persisted defenses on startup."""
     logger.info("Initializing Prohori Event API...")
-    configured_key = os.getenv("PROHORI_API_KEY")
+    configured_key = get_configured_api_key()
     if not configured_key:
         logger.warning("=" * 72)
         logger.warning("WARNING: PROHORI_API_KEY is not set.")
-        logger.warning("API write endpoints (POST /events, POST /audit/approve, POST /sovereignty/toggle)")
+        logger.warning(
+            "Protected API write, control, and WebSocket endpoints "
+            "(POST /events, /demo/reset, /devices/*, /analyst/triage/*, "
+            "PATCH /analyst/incidents/*/status, POST /audit/approve, "
+            "DELETE /ratelimiter/denylist/*, POST /sovereignty/toggle, WS /stream)"
+        )
         logger.warning("are running in UNPROTECTED DEMO MODE.")
         logger.warning("To enable API authentication, set PROHORI_API_KEY in your environment.")
         logger.warning("=" * 72)

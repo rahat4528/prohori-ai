@@ -2,91 +2,109 @@
 
 **Strict Lab-Scoped Operations & Responsible AI Governance**
 
-Prohori AI is engineered strictly for **defensive security monitoring** inside an organization's or university lab's own network boundary. It adheres strictly to ethical guidelines and responsible AI principles.
+Prohori AI is engineered strictly for **defensive security monitoring** inside an organization's or university lab's own network boundary. It adheres strictly to ethical guidelines, input sanitization, network isolation, and responsible AI governance.
 
 ---
 
 ## 1. Non-Negotiable Defensive Guardrails
 
-### A. Strict Target Allowlist Boundary
-- The **Asset Discovery Sensor** (`sensors/discovery/`) CANNOT scan any host or subnet not explicitly present on the configured `TARGET_ALLOWLIST` (defaults to `127.0.0.1`, `localhost`, and internal lab RFC-1918 subnets `10.0.0.0/8`, `192.168.0.0/16`).
-- **Enforcement in Code**:
-  - `sensors/discovery/guard.py` evaluates all targets against IPv4/IPv6 network masks.
-  - Any request targeting an off-list IP (e.g. `8.8.8.8` or any external website) is **immediately rejected with HTTP 403 Forbidden** and a security boundary violation log is written.
-  - Unit tests in `sensors/discovery/tests/test_discovery.py` prove off-list targets are blocked.
+### A. Strict Target Allowlist Boundary & SSRF/CRLF Guard
+- The **Asset Discovery Sensor** (`sensors/discovery/`) CANNOT scan any host or subnet not explicitly present on the configured **`DISCOVERY_ALLOWLIST`** (environment variable comma-separated list; defaults in `sensors/discovery/guard.py` to `127.0.0.1`, `localhost`, `::1`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, and `10.10.10.0/24`).
+- **Enforcement in Code (`sensors/discovery/guard.py` & `sensors/discovery/scanner.py`):**
+  - Evaluates all targets against allowlisted hostnames and IPv4/IPv6 CIDR masks, unwrapping IPv4-mapped IPv6 addresses (`::ffff:...`).
+  - Unconditionally blocks cloud metadata endpoints (`169.254.169.254`, `metadata.google.internal`, `metadata.goog`, `metadata`, `fd00:ec2::254`) and link-local ranges (`169.254.0.0/16`, `fe80::/10`), including DNS-resolved target checks to stop DNS rebinding or RFC-1918/IPv6-mapped SSRF bypasses.
+  - Enforces `SAFE_HOST_PATTERN` (`^[A-Za-z0-9._:\[\]-]+$`, max length `255`) before opening TCP connections or constructing `HEAD` probes to prevent CRLF / header injection.
+  - Any request targeting an off-list host or blocked metadata destination (e.g., `8.8.8.8` or external domains) is **immediately rejected with HTTP `403` Forbidden** and logged as a security boundary violation.
+  - Verified by `sensors/discovery/tests/test_discovery.py` and `api/tests/test_hardening_and_e2e.py`.
 
 ### B. Honeypot Deception Sensor Isolation
 - The **Deception Sensor** (`sensors/deception/`) is a **completely simulated decoy surface**:
   - Contains NO shell execution capabilities (zero `subprocess`, `os.system`, or `exec`).
-  - Does NOT have access to host storage or backend networks.
+  - Does NOT have access to host storage or arbitrary backend networks.
   - Does NOT authenticate against real identity providers.
-  - Returns static, synthetic authentication rejection codes (401/404) after controlled hesitations.
+  - Uses trusted-proxy-safe `extract_client_ip()` (`sensors/ip_utils.py`) and bounded `InteractionTracker` state, returning static synthetic HTTP `401`/`404` responses.
 
 ### C. Rate Limiter Abuse Guard Defense-in-Depth
-- The **API Abuse Guard** (`sensors/ratelimiter/`) prevents volumetric denial-of-service and brute-force flooding.
-- Evaluates traffic using a sliding-window algorithm, progressively escalating from temporary blocks (30s) to extended blocks (180s) for repeat offenders.
+- The **API Abuse Guard** (`sensors/ratelimiter/`) protects upstream services against volumetric flooding, brute-force attacks, and resource exhaustion:
+  - Evaluates traffic using a sliding-window algorithm (`SlidingWindowRateLimiter`), escalating progressively from `normal` -> `warn` -> `temp_block` (`30s`) -> `extended_block` (`180s`) returning **HTTP `429`**, while operator-denylisted IPs return **HTTP `403`**.
+  - Supports CIDR owner anti-lockout (`ADMIN_ALLOWLIST_IPS`), shared NAT headroom (`SHARED_NAT_IPS`, default `3x` multiplier), TTL-based denylist auto-expiry (`ttl_seconds`), and bounded tracked-IP eviction (`max_tracked_ips=10000`).
 
 ---
 
 ## 2. Human-in-the-Loop (HITL) Defense Controls & Enforcement Reality
 
 Under NO circumstances does Prohori AI execute destructive counter-attacks or autonomous network changes:
-1. Countermeasure recommendations (e.g., `FIREWALL_BLOCK_IP`, `ROTATE_DECEPTION_DECOY`, `THROTTLE_RATE_LIMIT`) are flagged strictly with `requires_human_approval = True` and status `PENDING_APPROVAL`.
-2. Execution occurs ONLY when an authorized human operator clicks the **"Approve Defense"** button in the operator console.
-3. Every human approval is recorded in the append-only audit trail (`audit_logs`) with the operator's identity and timestamp.
-4. **Enforcement Scope:**
-   - **Live In-Memory Enforcement:** Clicking "Approve Defense" immediately adds the target IP to the active API Abuse Guard denylist (`default_limiter.add_to_denylist`), intercepting subsequent requests from that IP with HTTP 429.
-   - **Simulated Perimeter Firewall Enforcement:** Perimeter edge firewall drops (e.g. iptables/BGP) are simulated as structured payloads (`enforcement_policy: "PERIMETER_FIREWALL_DROP"`) intended for SIEM webhook integration, rather than directly mutating host operating system routing tables.
+1. Countermeasure recommendations (e.g., `FIREWALL_BLOCK_IP`, `ROTATE_DECEPTION_DECOY`, `THROTTLE_RATE_LIMIT`) require explicit operator confirmation (`human_approved=False` until reviewed).
+2. Enforcement occurs ONLY when an authorized human operator submits **"Approve Defense"** (`POST /audit/approve`).
+3. Every approval and unblock action (`COUNTERMEASURE_APPROVED`, `DENYLIST_UNBLOCKED`) is committed atomically to the append-only `audit_logs` table alongside operator identity and timestamp.
+4. **Enforcement Scope (`api/app/routes/sovereignty.py`, `api/app/main.py`):**
+   - **Live + Persistent API Edge Enforcement:** Approving an IP block persists a `BlockedIPRecord` in SQLite/PostgreSQL (restored automatically on server restart via `_restore_persisted_denylist()`), adds the IP to `default_limiter.add_to_denylist` (blocking subsequent requests with **HTTP `403`** until optional `ttl_seconds` expiry or explicit `DELETE /ratelimiter/denylist/{ip}` removal), and transitions matching `ACTIVE` incidents for that IP to `CONTAINED`.
+   - **Owner Anti-Lockout Guard:** Refuses (**HTTP `400`**) to block any IP/CIDR in `ADMIN_ALLOWLIST_IPS` or the caller's own resolved IP (`ALLOW_SELF_BLOCK=false` by default).
+   - **Simulated Perimeter Firewall Enforcement:** Host OS firewall commands (`iptables`/`nftables`/UFW/Cisco ACL) remain copy-ready payloads (`enforcement_policy: "PERIMETER_FIREWALL_DROP"`) for operator/SIEM execution rather than directly mutating host kernel routing tables.
 
 ---
 
 ## 3. Data Sovereignty & Telemetry Handling
 
 - **Sovereign Offline Mode (Default / Local Ollama):**
-  - Zero external network connections are opened.
-  - Telemetry stays strictly within the local host/on-premises.
+  - Default mode enforces `SOVEREIGNTY_STATE["local_mode"] = True` and **`cloud_egress_blocked = True`**.
+  - Defaults to deterministic local RAG (`LOCAL_LLM_BACKEND=offline`), or uses a local `OllamaProvider` when `LOCAL_LLM_BACKEND=ollama` is configured (protected by a `1s` connect timeout and `30s` circuit breaker on unreachable hosts).
+  - `GeminiProvider` and `GroqProvider` explicitly verify `cloud_egress_blocked` before making any outbound request, raising `PermissionError` if cloud egress is blocked. Toggling via `POST /sovereignty/toggle` hot-reloads live agent providers via `refresh_provider()`.
 - **Cloud LLM Mode (Optional Gemini / Groq):**
-  - When cloud mode is explicitly toggled and API keys are provided: **event text, after redaction, is sent to the chosen provider over HTTPS.**
-  - `analyst.redaction` sanitizes passwords, authorization bearer tokens, JWTs, and email addresses prior to sending.
+  - When cloud mode is explicitly toggled ON and API keys are supplied, only scrubbed event payloads/prompts leave the host over HTTPS.
+- **PII & Secret Redaction (`analyst/redaction.py`):**
+  - Enforced across ingestion (`POST /events`), rate-limit block callbacks (`on_rate_limit_block`), and analyst Q&A (`sanitize_for_analyst()` in `analyst/ask.py`) prior to DB persistence or LLM invocation.
+  - Scrubs sensitive dictionary keys (`password`, `secret`, `api_key`, `token`, `authorization`, etc.), JWTs, `Bearer` tokens, `key=value` credential assignments (`API_KEY_REGEX`), platform/vendor keys (`GENERIC_SECRET_REGEX`: GitHub `ghp_`/`github_pat_`, AWS `AKIA`, Anthropic `sk-ant-`, OpenAI `sk-`, Groq `gsk_`, Gemini `AIza`), and email addresses.
 
 ---
 
-## 4. API Authentication & Access Control (Opt-In Security)
+## 4. API Authentication, Proxy Anti-Spoofing & HTTP Hardening
 
-To balance zero-friction evaluation by hackathon judges with production-grade security, Prohori implements **Opt-In API Key Authentication**:
+### A. Opt-In API Key Authentication (`api/app/auth.py` & `sensors/discovery/main.py`)
+To support frictionless local hackathon evaluation while enforcing authentication in production, Prohori implements **Opt-In API Key Authentication** via `PROHORI_API_KEY` using constant-time `secrets.compare_digest`:
 
-- **Protected Endpoints:**
-  - `POST /events` (Telemetry ingestion)
-  - `POST /audit/approve` (Countermeasure execution)
-  - `POST /sovereignty/toggle` (Cloud vs. offline mode switch)
-- **Configuration:**
-  - Configured via environment variable `PROHORI_API_KEY`.
-  - Client header: `X-API-Key: <PROHORI_API_KEY>`
+- **Protected HTTP & WebSocket Endpoints:**
+  - `POST /events` (telemetry ingestion)
+  - `POST /demo/reset` (demo state reset)
+  - `POST /devices/scan` and `POST /devices/register` (LAN scan & device registration)
+  - `WS /stream` (validated via `X-API-Key` header or `?api_key=` / `?token=` query param; closes with code `1008` on failure)
+  - `POST /analyst/triage/{event_id}` (manual re-triage)
+  - `PATCH /analyst/incidents/{incident_id}/status` (incident lifecycle transitions)
+  - `POST /audit/approve` (HITL countermeasure approval)
+  - `DELETE /ratelimiter/denylist/{ip}` (operator IP unblock)
+  - `POST /sovereignty/toggle` (local/cloud mode switch)
+  - `POST /scan` on `sensors/discovery/` (`verify_discovery_api_key`)
 - **Behavior & Default State:**
-  - **API authentication is OFF by default in demo mode** so judges and evaluators can test the complete stack immediately without configuring credentials.
-  - **If `PROHORI_API_KEY` is UNSET:** Write endpoints allow requests without a key, facilitating immediate local testing, and the server logs a visible startup warning:
-    `WARNING: PROHORI_API_KEY is not set. API write endpoints are running in UNPROTECTED DEMO MODE.`
-  - **If `PROHORI_API_KEY` is SET:** Requests missing or supplying an invalid `X-API-Key` header are immediately rejected with **HTTP 401 Unauthorized**. Production deployments must set `PROHORI_API_KEY`.
+  - **If `PROHORI_API_KEY` is UNSET/blank:** Protected endpoints allow local demo requests and the API logs a startup `UNPROTECTED DEMO MODE` warning.
+  - **If `PROHORI_API_KEY` is SET:** Requests missing or supplying an invalid `X-API-Key` are rejected with **HTTP `401` Unauthorized** (or WebSocket close `1008`).
+
+### B. Trusted-Proxy Anti-Spoofing (`sensors/ip_utils.py`)
+- `TRUSTED_PROXY_IPS` is empty and `ALLOW_CLIENT_IP_HEADER=false` by default, so untrusted peers cannot spoof `X-Forwarded-For` or `X-Client-IP`.
+- When direct peer IPs match `TRUSTED_PROXY_IPS`, `extract_client_ip()` walks `X-Forwarded-For` **right-to-left**, returning the rightmost valid non-trusted client IP.
+
+### C. Transport Headers, CORS & Safe Error Responses (`api/app/main.py`)
+- Defaults to `DEBUG=False` and localhost-scoped `CORS_ORIGINS` (`http://localhost:3000`, `http://127.0.0.1:3000`); never pairs wildcard `["*"]` origins with `allow_credentials=True`.
+- `SecurityHeadersMiddleware` injects `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `X-XSS-Protection: 1; mode=block`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, route-scoped `Content-Security-Policy` headers, and conditional `Strict-Transport-Security` over trusted HTTPS.
+- `api/app/routes/docs.py` HTML-escapes rendered documentation (`html.escape`), and the global exception handler returns sanitized `INTERNAL_SERVER_ERROR` JSON without stack-trace leaks.
 
 ---
 
 ## 5. Threat Modeling & Residual Risk Disclosures
 
-- **Prompt Injection:** Secrets and personal data are redacted before prompting; prompt injection is not fully mitigated against sophisticated adversarial inputs.
-- **Audit Log Immutability:** Audit records are stored in an append-only database table (`audit_logs`). Cryptographic hash-chaining across sequential entries is a planned roadmap enhancement.
+- **Prompt Injection:** Secrets and personal data are redacted before prompting and returned MITRE/CVE identifiers are validated against local knowledge docs; however, prompt injection cannot be 100% eliminated for arbitrary adversarial free-text logs.
+- **Audit Log Immutability:** Audit records live in an append-only `audit_logs` relational table; cryptographic hash-chaining across sequential rows remains a future roadmap enhancement.
+- **OS-Level Firewall Execution:** Host `iptables`/`nftables` enforcement requires explicit external agent/webhook wiring outside the Python API process.
 
 ---
 
-## 6. Dependency Vulnerability Audit & Advisory (Nov 18, 2026)
+## 6. Dependency Vulnerability Audit & Verification (Nov 27, 2026)
 
-- **Backend (Python)**:
-  - Audited with `pip-audit`.
-  - Result: **0 known vulnerabilities found** across all dependencies in `requirements.txt`.
-- **Frontend (Node.js / React)**:
-  - Audited with `npm audit --json`.
-  - Result: **5 high-severity advisories** identified in `picomatch` (GHSA-fc5q-39xc-vjpf: Method Injection / ReDoS).
-  - **Dependency Path**: `picomatch` &rarr; `fdir` &rarr; `tinyglobby` &rarr; `vite@8.3.8` / `@vitejs/plugin-react`.
-  - **Impact & Threat Analysis**:
-    1. **Strictly Development-Time Only**: `picomatch` and `tinyglobby` are build-time glob-matching utilities utilized exclusively by Vite during local development bundling and file watching.
-    2. **Zero Runtime / Client Bundle Footprint**: Inspection of compiled production assets in `web/dist/assets/*.js` confirms `picomatch` is **completely excluded** from client JavaScript output. It cannot be reached or executed by browser users or remote actors.
-    3. **Remediation Status**: Fixing via `npm audit fix` requires a breaking major downgrade to legacy `vite@6.2.7`, which introduces build regressions. Because the advisory is confined entirely to local developer build pipelines and has zero production exposure, it is logged and documented here as an acceptable dev-only risk until Vite releases a patched upstream semver-minor bump.
+All project dependency manifests were re-audited live on **Nov 27, 2026**:
+
+- **Backend Python (`pip-audit -r requirements.txt`):**
+  - Result: **`No known vulnerabilities found`** (`0` vulnerabilities; `pip check`: no broken requirements).
+- **Scania APS Subproject (`pip-audit -r scania_aps_failure_prediction/requirements.txt`):**
+  - Result: **`No known vulnerabilities found`** (`0` vulnerabilities across core data/ML dependencies).
+- **Frontend Node.js / React (`npm --prefix web audit --json`):**
+  - Result: **`0` vulnerabilities found** (`info: 0`, `low: 0`, `moderate: 0`, `high: 0`, `critical: 0` across all `98` dependencies: `7` prod, `92` dev, `73` optional).
+  - *(Resolution note: The earlier Nov 18, 2026 dev-only `picomatch` advisory under `vite` is now resolved in the current dependency tree.)*

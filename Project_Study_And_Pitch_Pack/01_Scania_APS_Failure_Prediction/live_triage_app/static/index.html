@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scania APS Fleet Triage Console | Workshop Decision Support</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a href="#main-content" class="skip-link visually-hidden">Skip to triage workspace</a>
+
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-badge" aria-hidden="true">APS</div>
+        <div>
+          <p class="eyebrow">PREDICTIVE FLEET MAINTENANCE · ZERO-LEAKAGE RANDOM FOREST</p>
+          <p class="brand-title">Scania APS Workshop Triage Console</p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <span id="model-pill" class="status-pill" aria-live="polite">Loading pipeline...</span>
+        <label class="toggle-control" for="blind-mode">
+          <input type="checkbox" id="blind-mode" name="blind_mode">
+          <span>Blind Stage Demo</span>
+        </label>
+        <button type="button" id="reset-btn" class="btn btn-ghost">Reset Ledger</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content" tabindex="-1" class="container">
+    <div id="live-status" class="sr-live visually-hidden" role="status" aria-live="polite"></div>
+
+    <section aria-labelledby="page-heading" class="hero-strip">
+      <div>
+        <h1 id="page-heading">Cost-Calibrated Air Pressure System Screening</h1>
+        <p class="subtitle">
+          Evaluates incoming 170-channel truck sensor telemetry via the verified <code>t = 13.5%</code> Random Forest pipeline
+          (<code>13,190</code> test cost, <code>94.67%</code> recall, <code>93.0%</code> savings vs. reactive repairs).
+        </p>
+      </div>
+
+      <nav aria-label="Workspace modes" class="mode-tabs" role="tablist">
+        <button type="button" role="tab" id="tab-single" aria-selected="true" aria-controls="panel-single" class="tab-btn is-active">
+          Live Truck Triage
+        </button>
+        <button type="button" role="tab" id="tab-batch" aria-selected="false" aria-controls="panel-batch" class="tab-btn">
+          Batch CSV Upload
+        </button>
+        <button type="button" role="tab" id="tab-proof" aria-selected="false" aria-controls="panel-proof" class="tab-btn">
+          Benchmark &amp; Cost Proof
+        </button>
+      </nav>
+    </section>
+
+    <section aria-label="Operational workshop metrics" class="kpi-grid">
+      <article class="kpi-card">
+        <span class="kpi-label">Trucks Screened (SQLite)</span>
+        <strong id="kpi-scored" class="kpi-value">0</strong>
+      </article>
+      <article class="kpi-card kpi-warn">
+        <span class="kpi-label">APS Inspections Flagged</span>
+        <strong id="kpi-flagged" class="kpi-value">0</strong>
+      </article>
+      <article class="kpi-card kpi-ok">
+        <span class="kpi-label">Operator Sign-Offs Logged</span>
+        <strong id="kpi-decisions" class="kpi-value">0</strong>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Projected Fleet Savings</span>
+        <strong id="kpi-savings" class="kpi-value">0 units</strong>
+      </article>
+    </section>
+
+    <div id="panel-single" role="tabpanel" aria-labelledby="tab-single" class="workspace-grid">
+      <aside class="panel queue-panel" aria-labelledby="queue-heading">
+        <div class="panel-header">
+          <h2 id="queue-heading">Held-Out Test Fleet Queue</h2>
+          <span class="badge-muted">12 Sampled Trucks</span>
+        </div>
+        <p class="helper-text">
+          Select any truck from the quarantined UCI test set to run live 170-sensor inference and inspect workshop risk.
+        </p>
+        <div id="fleet-list" class="fleet-list" role="list"></div>
+
+        <details class="sim-box">
+          <summary>Cost &amp; Threshold Controls / Sensor What-If</summary>
+          <form id="sim-form" class="sim-form" novalidate>
+            <div class="field">
+              <label for="threshold-input">Decision Threshold: <strong id="threshold-display">13.5%</strong></label>
+              <span id="threshold-hint" class="hint">Validation optimum is 13.5% (0.135) for a 50:1 failure-to-check ratio.</span>
+              <input type="range" id="threshold-input" name="threshold" min="1" max="95" step="0.5" value="13.5" aria-describedby="threshold-hint">
+            </div>
+            <div class="cost-pair">
+              <div class="field">
+                <label for="fp-cost-input">FP Check Cost</label>
+                <input type="number" id="fp-cost-input" name="fp_cost" min="1" max="500" value="10" required>
+              </div>
+              <div class="field">
+                <label for="fn-cost-input">FN Breakdown Cost</label>
+                <input type="number" id="fn-cost-input" name="fn_cost" min="10" max="5000" value="500" required>
+              </div>
+            </div>
+
+            <fieldset class="sensor-fieldset">
+              <legend>Manual Top-4 Sensor Simulation</legend>
+              <p class="hint">Unmodified channels default to training medians (for interactive demonstration).</p>
+              <div class="sensor-inputs" id="manual-sensor-fields"></div>
+              <button type="submit" id="manual-submit-btn" class="btn btn-secondary">Run Custom Telemetry Score</button>
+            </fieldset>
+          </form>
+        </details>
+      </aside>
+
+      <section class="panel dossier-panel" aria-labelledby="dossier-heading">
+        <div class="panel-header">
+          <div>
+            <p class="eyebrow">ACTIVE TRUCK DIAGNOSTIC DOSSIER</p>
+            <h2 id="dossier-heading">Select a Truck to Run Triage</h2>
+          </div>
+          <span id="latency-badge" class="badge-muted">Ready</span>
+        </div>
+
+        <div id="verdict-card" class="verdict-card is-neutral">
+          <div class="verdict-top">
+            <div>
+              <span class="verdict-caption">Recommended Workshop Action</span>
+              <p id="verdict-action" class="verdict-title">Awaiting Selection</p>
+            </div>
+            <div class="risk-readout">
+              <span class="verdict-caption">Failure Risk Probability</span>
+              <strong id="verdict-prob" class="risk-number">--%</strong>
+            </div>
+          </div>
+
+          <div class="gauge-row">
+            <label for="risk-progress" class="visually-hidden">Failure risk gauge</label>
+            <progress id="risk-progress" max="100" value="0">0%</progress>
+            <div class="gauge-meta">
+              <span id="threshold-caption">Threshold: 13.5%</span>
+              <span id="savings-caption">Estimated expected savings: --</span>
+            </div>
+          </div>
+
+          <div id="ground-truth-banner" class="truth-strip" hidden>
+            <strong>Held-Out Benchmark Ground Truth:</strong> <span id="truth-text">--</span>
+          </div>
+        </div>
+
+        <div class="hitl-bar" aria-label="Workshop operator confirmation">
+          <div>
+            <h3>Mechanic Sign-Off (SQLite Persistent Ledger)</h3>
+            <p id="hitl-status-text" class="helper-text">Score a truck first to log an inspect or clear decision.</p>
+          </div>
+          <div class="hitl-buttons">
+            <button type="button" id="approve-inspect-btn" class="btn btn-primary" disabled>
+              Approve APS Inspection
+            </button>
+            <button type="button" id="clear-service-btn" class="btn btn-outline" disabled>
+              Clear Normal Service
+            </button>
+          </div>
+        </div>
+
+        <div class="table-section">
+          <div tabindex="0" role="region" aria-labelledby="drivers-caption" class="table-wrapper">
+            <table class="drivers-table">
+              <caption id="drivers-caption">Top Predictive Scania Sensor Channels vs. Training Median</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Sensor ID</th>
+                  <th scope="col">Measured Reading</th>
+                  <th scope="col">Training Median</th>
+                  <th scope="col">Deviation Signal</th>
+                </tr>
+              </thead>
+              <tbody id="drivers-tbody">
+                <tr>
+                  <th scope="row" colspan="4" class="empty-cell">Select a truck from the queue to view sensor readings.</th>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section id="panel-batch" role="tabpanel" aria-labelledby="tab-batch" class="panel" hidden>
+      <div class="panel-header">
+        <div>
+          <h2>Batch Fleet CSV Triage (Up to 250 Rows)</h2>
+          <p class="helper-text">Upload a UCI Scania test/telemetry CSV slice (with or without GPL header) to prioritize workshop bays.</p>
+        </div>
+      </div>
+
+      <form id="csv-form" class="csv-form" novalidate>
+        <div class="field">
+          <label for="csv-file-input">Upload CSV File (<code>.csv</code>)</label>
+          <span id="csv-file-hint" class="hint">Accepts Scania 170/171-column CSV format; missing <code>"na"</code> tokens are handled automatically.</span>
+          <input type="file" id="csv-file-input" name="csv_file" accept=".csv,text/csv" aria-describedby="csv-file-hint">
+        </div>
+        <div class="csv-actions">
+          <button type="submit" id="csv-submit-btn" class="btn btn-primary">Score Uploaded CSV</button>
+          <button type="button" id="csv-sample-btn" class="btn btn-secondary">Load Built-In 12-Truck Benchmark Batch</button>
+        </div>
+        <p id="csv-error" class="error-text" role="alert" hidden></p>
+      </form>
+
+      <div tabindex="0" role="region" aria-labelledby="batch-caption" class="table-wrapper batch-table-wrap">
+        <table class="batch-table">
+          <caption id="batch-caption">Prioritized Batch Triage Results (Sorted Highest Risk First)</caption>
+          <thead>
+            <tr>
+              <th scope="col">Truck / Row ID</th>
+              <th scope="col">Failure Risk (%)</th>
+              <th scope="col">Recommended Action</th>
+              <th scope="col">Benchmark Label</th>
+              <th scope="col">Est. Savings</th>
+            </tr>
+          </thead>
+          <tbody id="batch-tbody">
+            <tr>
+              <th scope="row" colspan="5" class="empty-cell">No batch scored yet.</th>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="panel-proof" role="tabpanel" aria-labelledby="tab-proof" class="panel" hidden>
+      <div class="panel-header">
+        <div>
+          <h2>Leakage-Free Benchmark Proof (16,000 Held-Out Test Trucks)</h2>
+          <p class="helper-text">Model and threshold locked strictly on the 12,000-truck validation split before evaluating test data once.</p>
+        </div>
+      </div>
+
+      <div tabindex="0" role="region" aria-labelledby="proof-caption" class="table-wrapper">
+        <table class="proof-table">
+          <caption id="proof-caption">Verified Operating Points on Official UCI Scania Test Fleet</caption>
+          <thead>
+            <tr>
+              <th scope="col">Strategy / Operating Point</th>
+              <th scope="col">Threshold</th>
+              <th scope="col">Accuracy</th>
+              <th scope="col">Precision</th>
+              <th scope="col">Recall</th>
+              <th scope="col">False Neg (FN)</th>
+              <th scope="col">False Pos (FP)</th>
+              <th scope="col">Total Cost</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Random Forest (Validation Winner)</th>
+              <td>0.135</td>
+              <td>97.88%</td>
+              <td>52.67%</td>
+              <td><strong>94.67%</strong></td>
+              <td>20</td>
+              <td>319</td>
+              <td><strong>13,190</strong></td>
+            </tr>
+            <tr>
+              <th scope="row">Random Forest (Untuned Default)</th>
+              <td>0.500</td>
+              <td>99.07%</td>
+              <td>87.67%</td>
+              <td>70.13%</td>
+              <td>112</td>
+              <td>37</td>
+              <td>56,370</td>
+            </tr>
+            <tr>
+              <th scope="row">HistGradientBoosting (Runner-Up)</th>
+              <td>0.165</td>
+              <td>96.88%</td>
+              <td>42.65%</td>
+              <td>96.00%</td>
+              <td>15</td>
+              <td>484</td>
+              <td>12,340</td>
+            </tr>
+            <tr>
+              <th scope="row">Logistic Regression (Linear Baseline)</th>
+              <td>0.510</td>
+              <td>97.60%</td>
+              <td>49.36%</td>
+              <td>93.07%</td>
+              <td>26</td>
+              <td>358</td>
+              <td>16,580</td>
+            </tr>
+            <tr>
+              <th scope="row">No Screening (Naive Healthy Fleet)</th>
+              <td>None</td>
+              <td>97.66%</td>
+              <td>0.00%</td>
+              <td>0.00%</td>
+              <td>375</td>
+              <td>0</td>
+              <td>187,500</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section aria-labelledby="ledger-heading" class="panel ledger-panel">
+      <div class="panel-header">
+        <h2 id="ledger-heading">Workshop Inspection Audit Ledger (SQLite Persisted)</h2>
+        <span class="badge-muted">Stored in <code>scania_triage.db</code></span>
+      </div>
+      <div tabindex="0" role="region" aria-labelledby="ledger-caption" class="table-wrapper">
+        <table class="ledger-table">
+          <caption id="ledger-caption">Recent Workshop Risk Scores &amp; Mechanic Sign-Offs</caption>
+          <thead>
+            <tr>
+              <th scope="col">ID</th>
+              <th scope="col">Truck ID</th>
+              <th scope="col">Risk (%)</th>
+              <th scope="col">Recommended</th>
+              <th scope="col">Operator Sign-Off</th>
+              <th scope="col">Key Signal</th>
+            </tr>
+          </thead>
+          <tbody id="ledger-tbody">
+            <tr>
+              <th scope="row" colspan="6" class="empty-cell">No evaluations logged yet.</th>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

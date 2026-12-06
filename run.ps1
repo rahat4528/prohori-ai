@@ -75,6 +75,16 @@ if (-not (Test-Path "$scriptDir\web\node_modules\vite")) {
     npm --prefix "$scriptDir\web" install
 }
 
+Write-Host "`n[*] Ensuring ports 3000, 8000, 8081, 8082, 8083 are clear..." -ForegroundColor Yellow
+$ports = @(3000, 8000, 8081, 8082, 8083)
+Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $ports -contains $_.LocalPort } | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object {
+    $p = Get-Process -Id $_ -ErrorAction SilentlyContinue
+    if ($p -and ($p.Name -match "python|node")) {
+        Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+    }
+}
+Start-Sleep -Seconds 1
+
 Write-Host "`n[+] Spawning Prohori AI microservices in dedicated terminal windows..." -ForegroundColor Cyan
 
 # Service 1: Event API & AI Core (Port 8000)
@@ -102,7 +112,24 @@ Write-Host "  - API Abuse Guard:         http://localhost:8082" -ForegroundColor
 Write-Host "  - Asset Discovery Sensor:  http://localhost:8083" -ForegroundColor White
 Write-Host "======================================================================" -ForegroundColor Cyan
 
-Start-Sleep -Seconds 3
+Write-Host "`n[*] Waiting for API (port 8000) and Web Console (port 3000) to become ready..." -ForegroundColor Yellow
+$deadline = (Get-Date).AddSeconds(25)
+$apiOk = $false
+$webOk = $false
+while ((Get-Date) -lt $deadline) {
+    if (-not $apiOk) {
+        try {
+            if ((Invoke-WebRequest -Uri "http://127.0.0.1:8000/healthz" -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200) { $apiOk = $true }
+        } catch {}
+    }
+    if (-not $webOk) {
+        try {
+            if ((Invoke-WebRequest -Uri "http://127.0.0.1:3000/" -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200) { $webOk = $true }
+        } catch {}
+    }
+    if ($apiOk -and $webOk) { break }
+    Start-Sleep -Milliseconds 400
+}
 try {
     Start-Process "http://localhost:3000"
 } catch {}

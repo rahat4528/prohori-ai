@@ -21,6 +21,7 @@ def test_device_rest_endpoints():
         assert "devices" in data
         assert "total_connected_consoles" in data
         assert "total_lan_devices" in data
+        assert "risk_summary" in data
         assert "local_ip" in data
 
         # Test on-demand LAN scan endpoint
@@ -29,10 +30,15 @@ def test_device_rest_endpoints():
         scan_data = scan_res.json()
         assert "devices" in scan_data
         assert scan_data["total_lan_devices"] >= 1
-        # At least host server should be discovered
+        assert "risk_summary" in scan_data
+        # At least host server should be discovered with risk posture fields
         host_device = next((d for d in scan_data["devices"] if d.get("is_local_host")), None)
         assert host_device is not None
         assert host_device["device_type"] == "server"
+        assert host_device["risk_level"] in ("low", "medium", "high", "critical")
+        assert "open_ports" in host_device
+        assert "vulnerabilities" in host_device
+        assert "target_likelihood_en" in host_device and host_device["target_likelihood_en"]
 
         # Register a device over HTTP
         reg_payload = {
@@ -53,6 +59,144 @@ def test_device_rest_endpoints():
         list_data = list_res.json()
         ids = [d["device_id"] for d in list_data["devices"]]
         assert "test_phone_001" in ids
+
+
+def test_device_security_risk_and_cve_assessment():
+    """Verify per-device risk scoring detects vulnerable CVEs, unsafe ports, gateways, and blocks SSRF IPs."""
+    from app.network_discovery import _is_safe_lan_probe_ip, assess_device_security
+
+    # Strictly block cloud metadata & external WAN probing in LAN scanner
+    assert _is_safe_lan_probe_ip("192.168.1.25") is True
+    assert _is_safe_lan_probe_ip("127.0.0.1") is True
+    assert _is_safe_lan_probe_ip("169.254.169.254") is False
+    assert _is_safe_lan_probe_ip("8.8.8.8") is False
+
+    # Case 1: Vulnerable endpoint running Telnet (23) + outdated OpenSSH (CVE-2023-38606)
+    vuln_dev = assess_device_security(
+        {
+            "device_id": "lan_192_168_1_55",
+            "device_name": "Raspberry Pi Sensor (Raspberry Pi Foundation)",
+            "ip_address": "192.168.1.55",
+            "mac_address": "B8-27-EB-11-22-33",
+            "mac_vendor": "Raspberry Pi Foundation",
+            "device_type": "iot",
+            "status": "reachable",
+            "open_ports": [
+                {
+                    "port": 23,
+                    "protocol": "tcp",
+                    "service": "telnet",
+                    "risk": "critical",
+                    "banner": "Linux telnetd",
+                    "cve_matches": [],
+                },
+                {
+                    "port": 22,
+                    "protocol": "tcp",
+                    "service": "ssh",
+                    "risk": "medium",
+                    "banner": "SSH-2.0-OpenSSH_8.9p1",
+                    "cve_matches": [
+                        {
+                            "cve_id": "CVE-2023-38606",
+                            "name": "OpenSSH Terrapin Attack",
+                            "cvss": 5.9,
+                            "severity": "medium",
+                            "mitigation": "Upgrade OpenSSH to 9.6p1 or newer.",
+                        }
+                    ],
+                },
+            ],
+        }
+    )
+    assert vuln_dev["risk_level"] in ("high", "critical")
+    assert vuln_dev["risk_score"] >= 70
+    assert vuln_dev["is_vulnerable"] is True
+    assert vuln_dev["is_attack_target"] is True
+    vuln_ids = {v["id"] for v in vuln_dev["vulnerabilities"]}
+    assert "CVE-2023-38606" in vuln_ids
+    assert "CWE-319" in vuln_ids
+    assert vuln_dev["remediation_en"]
+    assert vuln_dev["remediation_bn"]
+
+    # Case 2: Gateway router with HTTP admin panel -> flagged as potential attack target
+    gateway_dev = assess_device_security(
+        {
+            "device_id": "lan_192_168_1_1",
+            "device_name": "Router / Default Gateway",
+            "ip_address": "192.168.1.1",
+            "mac_address": "00-11-22-33-44-55",
+            "mac_vendor": "Wi-Fi Router / Default Gateway",
+            "device_type": "router",
+            "is_gateway": True,
+            "status": "reachable",
+            "open_ports": [
+                {"port": 80, "protocol": "tcp", "service": "http", "risk": "medium", "banner": "HTTP/1.1 200 OK", "cve_matches": []}
+            ],
+        }
+    )
+    assert gateway_dev["is_attack_target"] is True
+    assert gateway_dev["risk_level"] in ("medium", "high")
+    assert gateway_dev["is_vulnerable"] is False
+
+    # Case 3: Safe mobile device with 0 risky open ports -> low risk
+    safe_dev = assess_device_security(
+        {
+            "device_id": "lan_192_168_1_77",
+            "device_name": "Apple iPhone",
+            "ip_address": "192.168.1.77",
+            "mac_address": "AA-BB-CC-DD-EE-FF",
+            "mac_vendor": "Apple, Inc.",
+            "device_type": "mobile",
+            "status": "detected",
+            "open_ports": [],
+        }
+    )
+    assert safe_dev["risk_level"] == "low"
+    assert safe_dev["is_vulnerable"] is False
+    assert safe_dev["is_attack_target"] is False
+
+
+def test_devices_correlate_live_db_alerts():
+    """Verify GET /devices correlates live DB events/incidents onto matching connected device IPs."""
+    with TestClient(app) as client:
+        # Register an online endpoint and ingest a scanner CVE event targeting its IP
+        client.post(
+            "/devices/register",
+            json={
+                "device_id": "target_node_99",
+                "device_name": "DB Worker Host",
+                "user_agent": "Mozilla/5.0 (X11; Linux x86_64)",
+            },
+        )
+        ev_res = client.post(
+            "/events",
+            json={
+                "source": "scanner",
+                "severity": "critical",
+                "type": "cve_matched",
+                "details": {
+                    "source_ip": "127.0.0.1",
+                    "target_host": "127.0.0.1",
+                    "port": 8080,
+                    "cve_id": "CVE-2021-44228",
+                    "cve_name": "Log4Shell (Apache Log4j RCE)",
+                    "cvss": 10.0,
+                },
+            },
+        )
+        assert ev_res.status_code == 201
+
+        dev_res = client.get("/devices")
+        assert dev_res.status_code == 200
+        body = dev_res.json()
+        assert body["risk_summary"]["vulnerable"] >= 1
+        assert body["risk_summary"]["attack_targets"] >= 1
+        host_dev = next((d for d in body["devices"] if d["device_id"] == "target_node_99" or d.get("is_local_host")), None)
+        assert host_dev is not None
+        assert host_dev["correlated_alerts_count"] >= 1
+        assert host_dev["is_vulnerable"] is True
+        assert host_dev["risk_level"] in ("high", "critical")
 
 
 def test_device_websocket_lifecycle():

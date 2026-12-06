@@ -673,7 +673,16 @@ export const App: React.FC = () => {
         onOpenShortcuts={() => setIsShortcutsOpen(true)}
         activeProvider={activeProvider}
         apiBase={API_BASE}
-        connectedDevicesCount={connectedDevices.filter((d) => d.status === "online").length || 1}
+        connectedDevicesCount={connectedDevices.length || 1}
+        atRiskDevicesCount={
+          connectedDevices.filter(
+            (d) =>
+              d.risk_level === "critical" ||
+              d.risk_level === "high" ||
+              Boolean(d.is_vulnerable) ||
+              Boolean(d.active_incident_id)
+          ).length
+        }
         onOpenConnectedDevices={() => setIsDevicesModalOpen(true)}
       />
 

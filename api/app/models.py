@@ -99,6 +99,22 @@ class ConnectedDevice(BaseModel):
     has_active_console: bool = False
     connected_at: str = ""
     last_seen: str = ""
+    risk_score: int = 0
+    risk_level: str = "low"  # critical, high, medium, low
+    exposure_role: str = "monitored_low_risk"  # vulnerable, active_target, suspicious_source, monitored_low_risk
+    is_vulnerable: bool = False
+    is_attack_target: bool = False
+    is_blocked: bool = False
+    correlated_alerts_count: int = 0
+    active_incident_id: str | None = None
+    open_ports: list[dict[str, Any]] = Field(default_factory=list)
+    vulnerabilities: list[dict[str, Any]] = Field(default_factory=list)
+    risk_reasons_en: list[str] = Field(default_factory=list)
+    risk_reasons_bn: list[str] = Field(default_factory=list)
+    target_likelihood_en: str = ""
+    target_likelihood_bn: str = ""
+    remediation_en: str = ""
+    remediation_bn: str = ""
 
 
 class ConnectedDeviceListResponse(BaseModel):
@@ -107,6 +123,7 @@ class ConnectedDeviceListResponse(BaseModel):
     total_connected_consoles: int
     total_lan_devices: int
     total_registered: int
+    risk_summary: dict[str, int] = Field(default_factory=dict)
     local_ip: str
     default_gateway: str | None = None
     subnet: str

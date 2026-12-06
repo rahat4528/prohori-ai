@@ -67,6 +67,34 @@ export interface AskResponse {
   provider: string;
 }
 
+export interface DeviceOpenPort {
+  port: number;
+  protocol: string;
+  service: string;
+  risk: "critical" | "high" | "medium" | "low";
+  banner?: string;
+  reason_en?: string;
+  reason_bn?: string;
+  reference_id?: string;
+  cve_matches?: Array<{
+    cve_id: string;
+    name: string;
+    cvss?: number;
+    severity?: string;
+    mitigation?: string;
+  }>;
+}
+
+export interface DeviceVulnerability {
+  id: string;
+  title: string;
+  severity: "critical" | "high" | "medium" | "low";
+  cvss?: number | null;
+  port?: number | null;
+  source: string;
+  mitigation?: string;
+}
+
 export interface ConnectedDevice {
   device_id: string;
   device_name: string;
@@ -82,6 +110,22 @@ export interface ConnectedDevice {
   has_active_console?: boolean;
   connected_at?: string;
   last_seen: string;
+  risk_score?: number;
+  risk_level?: "critical" | "high" | "medium" | "low";
+  exposure_role?: "vulnerable" | "active_target" | "suspicious_source" | "monitored_low_risk";
+  is_vulnerable?: boolean;
+  is_attack_target?: boolean;
+  is_blocked?: boolean;
+  correlated_alerts_count?: number;
+  active_incident_id?: string | null;
+  open_ports?: DeviceOpenPort[];
+  vulnerabilities?: DeviceVulnerability[];
+  risk_reasons_en?: string[];
+  risk_reasons_bn?: string[];
+  target_likelihood_en?: string;
+  target_likelihood_bn?: string;
+  remediation_en?: string;
+  remediation_bn?: string;
 }
 
 

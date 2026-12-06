@@ -13,6 +13,7 @@ from typing import Any
 from fastapi import WebSocket
 
 from .network_discovery import (
+    assess_device_security,
     discover_lan_endpoints,
     get_default_gateway_ip,
     get_primary_lan_ip,
@@ -61,8 +62,13 @@ class ConnectionManager:
         self._lan_scan_lock = asyncio.Lock()
         self._last_lan_scan: float = 0
         self._bg_tasks: set[asyncio.Task[Any]] = set()
+        self._db_ip_intel: dict[str, dict[str, Any]] = {}
         self.max_sessions = max_sessions
         self.offline_session_ttl_sec = offline_session_ttl_sec
+
+    def set_db_ip_intel(self, intel_map: dict[str, dict[str, Any]]) -> None:
+        """Store latest DB alert/incident/denylist telemetry per IP for device risk correlation."""
+        self._db_ip_intel = intel_map
 
     def _prune_stale_sessions(self) -> None:
         now = time.time()
@@ -126,6 +132,7 @@ class ConnectionManager:
                 "devices": summary["devices"],
                 "total_connected": summary["total_connected_consoles"],
                 "total_lan_devices": summary["total_lan_devices"],
+                "risk_summary": summary["risk_summary"],
                 "local_ip": summary["local_ip"],
                 "default_gateway": summary["default_gateway"],
                 "subnet": summary["subnet"]
@@ -290,8 +297,7 @@ class ConnectionManager:
                     dev_type = "laptop"
 
             is_online = session.get("status") == "online" and session.get("has_active_console", False)
-
-            devices[dev_id] = {
+            raw_device = {
                 "device_id": dev_id,
                 "device_name": session.get("device_name", "Web Console"),
                 "ip_address": ip,
@@ -302,36 +308,39 @@ class ConnectionManager:
                 "user_agent": session.get("user_agent", ""),
                 "status": "online" if is_online else "offline",
                 "is_local_host": session.get("is_local_host", False),
-                "is_gateway": False,
+                "is_gateway": bool(lan_match.get("is_gateway", False)) if lan_match else False,
                 "has_active_console": is_online,
+                "open_ports": list(lan_match.get("open_ports", [])) if lan_match else [],
                 "connected_at": session.get("connected_at", ""),
                 "last_seen": session.get("last_seen", "")
             }
+            devices[dev_id] = assess_device_security(raw_device, self._db_ip_intel.get(ip))
             if is_online:
                 consumed_ips.add(ip)
 
         # 2. Add remaining LAN devices that have not opened an active console
         for ip, lan_dev in lan_by_ip.items():
             if ip not in consumed_ips:
-                devices[lan_dev["device_id"]] = dict(lan_dev)
+                devices[lan_dev["device_id"]] = assess_device_security(dict(lan_dev), self._db_ip_intel.get(ip))
 
         device_list = list(devices.values())
 
-        def sort_priority(d: dict[str, Any]) -> tuple[int, int, str]:
+        def sort_priority(d: dict[str, Any]) -> tuple[int, int, int, str]:
+            risk_rank = 0 if d.get("risk_level") in ("critical", "high") else (1 if d.get("is_vulnerable") or d.get("is_attack_target") else 2)
             if d.get("is_local_host"):
-                rank = 0
+                role_rank = 0
             elif d.get("has_active_console") and d.get("status") == "online":
-                rank = 1
+                role_rank = 1
             elif d.get("is_gateway"):
-                rank = 2
+                role_rank = 2
             elif d.get("status") == "reachable":
-                rank = 3
+                role_rank = 3
             elif d.get("status") == "detected":
-                rank = 4
+                role_rank = 4
             else:
-                rank = 5
+                role_rank = 5
 
-            return (rank, 0 if d.get("status") == "online" else 1, d.get("ip_address", ""))
+            return (-int(d.get("risk_score", 0)), risk_rank, role_rank, d.get("ip_address", ""))
 
         device_list.sort(key=sort_priority)
         return device_list
@@ -353,6 +362,16 @@ class ConnectionManager:
 
         active_consoles = sum(1 for d in devices if d.get("has_active_console") and d.get("status") == "online")
         lan_count = sum(1 for d in devices if d.get("discovery_source") in ("lan_arp_scan", "both"))
+        risk_summary = {
+            "critical": sum(1 for d in devices if d.get("risk_level") == "critical"),
+            "high": sum(1 for d in devices if d.get("risk_level") == "high"),
+            "medium": sum(1 for d in devices if d.get("risk_level") == "medium"),
+            "low": sum(1 for d in devices if d.get("risk_level") == "low"),
+            "vulnerable": sum(1 for d in devices if d.get("is_vulnerable")),
+            "attack_targets": sum(1 for d in devices if d.get("is_attack_target")),
+            "suspicious_sources": sum(1 for d in devices if d.get("exposure_role") == "suspicious_source"),
+            "blocked": sum(1 for d in devices if d.get("is_blocked")),
+        }
 
         parts = local_ip.split(".")
         subnet = f"{parts[0]}.{parts[1]}.{parts[2]}.0/24" if len(parts) == 4 else "192.168.1.0/24"
@@ -362,6 +381,7 @@ class ConnectionManager:
             "total_connected_consoles": max(active_consoles, 1 if self.active_connections else 0),
             "total_lan_devices": lan_count,
             "total_registered": len(devices),
+            "risk_summary": risk_summary,
             "local_ip": local_ip,
             "default_gateway": gateway,
             "subnet": subnet,
@@ -376,6 +396,7 @@ class ConnectionManager:
             "devices": summary["devices"],
             "total_connected": summary["total_connected_consoles"],
             "total_lan_devices": summary["total_lan_devices"],
+            "risk_summary": summary["risk_summary"],
             "local_ip": summary["local_ip"],
             "default_gateway": summary["default_gateway"],
             "subnet": summary["subnet"]

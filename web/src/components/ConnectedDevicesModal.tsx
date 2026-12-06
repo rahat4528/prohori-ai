@@ -1,18 +1,18 @@
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
-  Wifi,
-  Laptop,
-  Smartphone,
-  Server,
-  Router,
-  Network,
-  Clock,
-  X,
-  ShieldCheck,
-  RefreshCw,
+  AlertTriangle,
+  Crosshair,
   Info,
-  ChevronDown,
-  ChevronUp
+  Laptop,
+  Network,
+  RefreshCw,
+  Router,
+  Server,
+  ShieldAlert,
+  ShieldCheck,
+  Smartphone,
+  Wifi,
+  X
 } from "lucide-react";
 import type { ConnectedDevice } from "../types";
 import { formatRelativeTime } from "../utils/deviceInfo";
@@ -30,6 +30,15 @@ interface ConnectedDevicesModalProps {
   onTriggerLanScan?: () => Promise<void> | void;
 }
 
+type DeviceFilterTab = "all" | "risky" | "targets" | "consoles" | "lan";
+
+const RISK_LABEL: Record<string, { en: string; bn: string; marker: string }> = {
+  critical: { en: "Very High Risk", bn: "খুব বেশি ঝুঁকি", marker: "▲" },
+  high: { en: "High Risk", bn: "বেশি ঝুঁকি", marker: "◆" },
+  medium: { en: "Needs Check", bn: "সতর্ক থাকুন", marker: "●" },
+  low: { en: "Safe", bn: "নিরাপদ", marker: "✓" }
+};
+
 export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
   isOpen,
   onClose,
@@ -43,10 +52,20 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
   onTriggerLanScan
 }) => {
   const isBn = globalLanguage === "bn";
-  const [activeTab, setActiveTab] = useState<"all" | "consoles" | "lan">("all");
+  const [activeTab, setActiveTab] = useState<DeviceFilterTab>("all");
   const [isScanning, setIsScanning] = useState<boolean>(false);
   const [scanStatus, setScanStatus] = useState<{ type: "success" | "error"; text: string } | null>(null);
-  const [showNetworkInfo, setShowNetworkInfo] = useState<boolean>(false);
+
+  const onRefreshRef = useRef(onRefresh);
+  useEffect(() => {
+    onRefreshRef.current = onRefresh;
+  }, [onRefresh]);
+
+  useEffect(() => {
+    if (isOpen) {
+      onRefreshRef.current?.();
+    }
+  }, [isOpen]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -66,27 +85,41 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
     setScanStatus(null);
     try {
       await onTriggerLanScan();
+      setIsScanning(false);
       setScanStatus({
         type: "success",
-        text: isBn ? "ল্যান স্ক্যান সফলভাবে সম্পন্ন হয়েছে।" : "LAN scan completed successfully."
+        text: isBn ? "সম্পন্ন! সব ডিভাইস যাচাই করা হয়েছে।" : "Done! Device safety updated."
       });
     } catch {
+      setIsScanning(false);
       setScanStatus({
         type: "error",
-        text: isBn ? "ল্যান স্ক্যান সম্পন্ন করা যায়নি।" : "Could not complete LAN discovery scan."
+        text: isBn ? "স্ক্যান সম্পন্ন করা যায়নি।" : "Could not check devices right now."
       });
     } finally {
-      setTimeout(() => setIsScanning(false), 800);
       setTimeout(() => setScanStatus(null), 4000);
     }
   };
 
+  const isRiskyOrVulnerable = (d: ConnectedDevice): boolean =>
+    d.risk_level === "critical" ||
+    d.risk_level === "high" ||
+    Boolean(d.is_vulnerable) ||
+    Boolean(d.is_blocked) ||
+    Boolean(d.active_incident_id);
+
+  const riskyDevices = devices.filter(isRiskyOrVulnerable);
+  const vulnerableCount = devices.filter((d) => Boolean(d.is_vulnerable)).length;
+  const targetDevices = devices.filter((d) => Boolean(d.is_attack_target));
   const activeConsoles = devices.filter((d) => d.has_active_console || d.status === "online");
   const lanOnlyDevices = devices.filter(
     (d) => !d.has_active_console && d.discovery_source !== "websocket_session"
   );
+  const lowRiskCount = Math.max(0, devices.length - riskyDevices.length);
 
   const filteredDevices = devices.filter((d) => {
+    if (activeTab === "risky") return isRiskyOrVulnerable(d);
+    if (activeTab === "targets") return Boolean(d.is_attack_target);
     if (activeTab === "consoles") return d.has_active_console || d.status === "online";
     if (activeTab === "lan") return !d.has_active_console;
     return true;
@@ -103,16 +136,59 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
     if (device.is_gateway || devType === "router" || nameLower.includes("router") || nameLower.includes("gateway")) {
       return <Router size={18} color="var(--navy)" />;
     }
-    if (devType === "mobile" || nameLower.includes("phone") || nameLower.includes("android") || vendorLower.includes("apple") || vendorLower.includes("samsung")) {
+    if (
+      devType === "mobile" ||
+      nameLower.includes("phone") ||
+      nameLower.includes("android") ||
+      vendorLower.includes("apple") ||
+      vendorLower.includes("samsung")
+    ) {
       return <Smartphone size={18} color="var(--navy)" />;
     }
-    if (devType === "laptop" || nameLower.includes("pc") || nameLower.includes("windows") || nameLower.includes("mac") || vendorLower.includes("intel")) {
+    if (
+      devType === "laptop" ||
+      nameLower.includes("pc") ||
+      nameLower.includes("windows") ||
+      nameLower.includes("mac") ||
+      vendorLower.includes("intel")
+    ) {
       return <Laptop size={18} color="var(--navy)" />;
     }
     return <Network size={18} color="var(--navy)" />;
   };
 
+  const getFriendlyTypeLabel = (device: ConnectedDevice): string => {
+    const devType = device.device_type || "";
+    if (device.is_local_host) {
+      return isBn ? "আপনার মূল কম্পিউটার (এই সার্ভার)" : "Main Computer (Runs Prohori)";
+    }
+    if (device.is_gateway || devType === "router") {
+      return isBn ? "আপনার ওয়াই-ফাই রাউটার" : "Your Wi-Fi Router";
+    }
+    if (devType === "mobile") {
+      return isBn ? "মোবাইল ফোন বা ট্যাবলেট" : "Phone or Tablet";
+    }
+    if (devType === "iot") {
+      return isBn ? "স্মার্ট হোম / IoT ডিভাইস" : "Smart Device / Gadget";
+    }
+    if (device.has_active_console) {
+      return isBn ? "ওয়েব ব্রাউজারে যুক্ত ডিভাইস" : "Opened This Dashboard";
+    }
+    if (device.mac_vendor && !device.mac_vendor.includes("Generic") && !device.mac_vendor.includes("Host")) {
+      return isBn ? `${device.mac_vendor} ডিভাইস` : `${device.mac_vendor} Device`;
+    }
+    return isBn ? "ওয়াই-ফাইয়ে যুক্ত কম্পিউটার বা ডিভাইস" : "Computer / Device on Your Wi-Fi";
+  };
+
   const networkAccessUrl = `http://${localIp}:3000`;
+
+  const filterTabs: Array<{ id: DeviceFilterTab; label: string; count: number }> = [
+    { id: "all", label: isBn ? "সব ডিভাইস" : "All Devices", count: devices.length },
+    { id: "risky", label: isBn ? "ঝুঁকিপূর্ণ ও দুর্বল" : "Need Attention", count: riskyDevices.length },
+    { id: "targets", label: isBn ? "সম্ভাব্য টার্গেট" : "Possible Targets", count: targetDevices.length },
+    { id: "consoles", label: isBn ? "অ্যাপে সংযুক্ত" : "Using App", count: activeConsoles.length },
+    { id: "lan", label: isBn ? "অন্যান্য ডিভাইস" : "Other Wi-Fi", count: lanOnlyDevices.length }
+  ];
 
   return (
     <div
@@ -130,14 +206,14 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
       onClick={onClose}
       role="dialog"
       aria-modal="true"
-      aria-label={isBn ? "সংযুক্ত ডিভাইস ও নেটওয়ার্ক তালিকা" : "Connected LAN & Wi-Fi Devices"}
+      aria-label={isBn ? "ওয়াই-ফাই ও নেটওয়ার্ক নিরাপত্তা পরীক্ষা" : "Wi-Fi & Network Safety Check"}
     >
       <div
         style={{
           background: "var(--cream)",
           color: "var(--navy)",
           width: "100%",
-          maxWidth: "860px",
+          maxWidth: "920px",
           borderRadius: "12px",
           border: "2px solid var(--navy-alpha-20)",
           boxShadow: "var(--shadow-lg)",
@@ -157,7 +233,9 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
             padding: "16px 22px",
             borderBottom: "1px solid var(--navy-alpha-15)",
             background: "var(--navy)",
-            color: "var(--cream)"
+            color: "var(--cream)",
+            gap: "12px",
+            flexWrap: "wrap"
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
@@ -169,14 +247,15 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
                 backgroundColor: "var(--coral)",
                 display: "flex",
                 alignItems: "center",
-                justifyContent: "center"
+                justifyContent: "center",
+                flexShrink: 0
               }}
             >
               <Wifi size={20} color="var(--navy)" />
             </div>
             <div>
               <h2 style={{ margin: 0, fontSize: "18px", fontWeight: 800, color: "var(--cream)" }}>
-                {isBn ? "সংযুক্ত LAN ও ওয়াই-ফাই ডিভাইসসমূহ" : "Connected LAN & Wi-Fi Network Devices"}
+                {isBn ? "ওয়াই-ফাই ও নেটওয়ার্ক নিরাপত্তা" : "Wi-Fi & Network Safety Check"}
               </h2>
               <p
                 style={{
@@ -186,8 +265,8 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
                 }}
               >
                 {isBn
-                  ? `সক্রিয় সাবনেট: ${subnet} • এয়ার-গ্যাপড ওআইইউ ভেন্ডর শনাক্তকরণ`
-                  : `Active Subnet: ${subnet} • Air-gapped Layer-2 ARP Discovery & Live Consoles`}
+                  ? `কোন ডিভাইস নিরাপদ, দুর্বল বা হ্যাকের টার্গেট হতে পারে তা সহজভাবে দেখুন (${subnet})`
+                  : `See which devices on your Wi-Fi are safe, have weak spots, or could be attacked (${subnet})`}
               </p>
             </div>
           </div>
@@ -195,6 +274,7 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
             {onTriggerLanScan && (
               <button
+                type="button"
                 onClick={handleScanClick}
                 disabled={isScanning}
                 className="btn"
@@ -202,7 +282,7 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
                   display: "flex",
                   alignItems: "center",
                   gap: "6px",
-                  padding: "7px 12px",
+                  padding: "7px 14px",
                   fontSize: "12px",
                   fontWeight: 800,
                   color: "var(--navy)",
@@ -211,19 +291,28 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
                   borderRadius: "6px",
                   cursor: isScanning ? "wait" : "pointer"
                 }}
-                title={isBn ? "ওয়াই-ফাই সাবনেট নতুন করে স্ক্যান করুন" : "Re-sweep local subnet for live devices"}
+                title={isBn ? "সব ডিভাইস নতুন করে পরীক্ষা করুন" : "Check all connected devices again"}
               >
                 <RefreshCw
                   size={13}
                   color="var(--navy)"
                   style={{ animation: isScanning ? "spin 1s linear infinite" : "none" }}
                 />
-                <span>{isScanning ? (isBn ? "স্ক্যান হচ্ছে..." : "Scanning LAN...") : (isBn ? "নেটওয়ার্ক স্ক্যান" : "Scan LAN")}</span>
+                <span>
+                  {isScanning
+                    ? isBn
+                      ? "যাচাই চলছে..."
+                      : "Checking..."
+                    : isBn
+                    ? "সব ডিভাইস যাচাই করুন"
+                    : "Check All Devices"}
+                </span>
               </button>
             )}
 
             {onRefresh && (
               <button
+                type="button"
                 onClick={onRefresh}
                 className="btn"
                 style={{
@@ -240,6 +329,7 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
                   cursor: "pointer"
                 }}
                 title={isBn ? "তালিকা রিফ্রেশ করুন" : "Refresh list"}
+                aria-label={isBn ? "তালিকা রিফ্রেশ করুন" : "Refresh device list"}
               >
                 <RefreshCw size={13} color="var(--cream)" />
               </button>
@@ -263,6 +353,7 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
             )}
 
             <button
+              type="button"
               onClick={onClose}
               className="btn"
               style={{
@@ -283,29 +374,139 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
           </div>
         </div>
 
-        {/* Real Wi-Fi Network Access Banner */}
+        {/* 4 Beginner-Friendly Summary Cards */}
         <div
           style={{
-            padding: "12px 22px",
-            background: "var(--navy-alpha-05)",
+            padding: "10px 22px",
+            background: "var(--navy-alpha-08)",
+            borderBottom: "1px solid var(--navy-alpha-15)",
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))",
+            gap: "8px"
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setActiveTab("risky")}
+            style={{
+              textAlign: "left",
+              padding: "9px 12px",
+              borderRadius: "8px",
+              background: riskyDevices.length > 0 ? "var(--coral-alpha-20)" : "var(--cream)",
+              border: `1.5px solid ${riskyDevices.length > 0 ? "var(--coral)" : "var(--navy-alpha-15)"}`,
+              cursor: "pointer",
+              color: "var(--navy)"
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "11px", fontWeight: 800 }}>
+              <span>{isBn ? "সতর্কতা প্রয়োজন" : "RISKY DEVICES"}</span>
+              <ShieldAlert size={14} color="var(--navy)" />
+            </div>
+            <div className="font-tabular" style={{ fontSize: "17px", fontWeight: 800, marginTop: "2px" }}>
+              {riskyDevices.length} {isBn ? "টি ঝুঁকিপূর্ণ" : "Need Attention"}
+            </div>
+            <div style={{ fontSize: "10.5px", color: "var(--navy-alpha-75)", marginTop: "2px" }}>
+              {isBn ? "বেশি ঝুঁকি বা ব্লক করা আছে" : "Open doors or recent alerts"}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("risky")}
+            style={{
+              textAlign: "left",
+              padding: "9px 12px",
+              borderRadius: "8px",
+              background: vulnerableCount > 0 ? "var(--coral-alpha-15)" : "var(--cream)",
+              border: `1.5px solid ${vulnerableCount > 0 ? "var(--coral)" : "var(--navy-alpha-15)"}`,
+              cursor: "pointer",
+              color: "var(--navy)"
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "11px", fontWeight: 800 }}>
+              <span>{isBn ? "দুর্বলতা পাওয়া গেছে" : "WEAKNESSES"}</span>
+              <AlertTriangle size={14} color="var(--navy)" />
+            </div>
+            <div className="font-tabular" style={{ fontSize: "17px", fontWeight: 800, marginTop: "2px" }}>
+              {vulnerableCount} {isBn ? "টি দুর্বল" : "Have Weak Spots"}
+            </div>
+            <div style={{ fontSize: "10.5px", color: "var(--navy-alpha-75)", marginTop: "2px" }}>
+              {isBn ? "অনিরাপদ সেবা বা পুরোনো অ্যাপ" : "Unsafe ports or old software"}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("targets")}
+            style={{
+              textAlign: "left",
+              padding: "9px 12px",
+              borderRadius: "8px",
+              background: "var(--cream)",
+              border: "1.5px solid var(--navy-alpha-25)",
+              cursor: "pointer",
+              color: "var(--navy)"
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "11px", fontWeight: 800 }}>
+              <span>{isBn ? "সম্ভাব্য আক্রমণের লক্ষ্য" : "POSSIBLE TARGETS"}</span>
+              <Crosshair size={14} color="var(--navy)" />
+            </div>
+            <div className="font-tabular" style={{ fontSize: "17px", fontWeight: 800, marginTop: "2px" }}>
+              {targetDevices.length} {isBn ? "টি টার্গেট" : "Likely Targets"}
+            </div>
+            <div style={{ fontSize: "10.5px", color: "var(--navy-alpha-75)", marginTop: "2px" }}>
+              {isBn ? "রাউটার, মূল পিসি বা আক্রান্ত" : "Routers, servers & attacked PCs"}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab("all")}
+            style={{
+              textAlign: "left",
+              padding: "9px 12px",
+              borderRadius: "8px",
+              background: "var(--cream)",
+              border: "1.5px solid var(--navy-alpha-15)",
+              cursor: "pointer",
+              color: "var(--navy)"
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", fontSize: "11px", fontWeight: 800 }}>
+              <span>{isBn ? "নিরাপদ অবস্থা" : "LOOKING SAFE"}</span>
+              <ShieldCheck size={14} color="var(--navy)" />
+            </div>
+            <div className="font-tabular" style={{ fontSize: "17px", fontWeight: 800, marginTop: "2px" }}>
+              {lowRiskCount} {isBn ? "টি নিরাপদ" : "Safe Devices"}
+            </div>
+            <div style={{ fontSize: "10.5px", color: "var(--navy-alpha-75)", marginTop: "2px" }}>
+              {isBn ? "বিপজ্জনক কোনো সমস্যা নেই" : "No dangerous problems spotted"}
+            </div>
+          </button>
+        </div>
+
+        {/* Access Banner & Accessible Tablist */}
+        <div
+          style={{
+            padding: "10px 22px",
+            background: "var(--navy-alpha-04)",
             borderBottom: "1px solid var(--navy-alpha-15)",
             display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            flexWrap: "wrap",
-            gap: "10px"
+            flexDirection: "column",
+            gap: "8px"
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-            <ShieldCheck size={16} color="var(--navy)" />
-            <span style={{ fontSize: "13px", fontWeight: 700, color: "var(--navy)" }}>
-              {isBn ? "অন্য ডিভাইসের জন্য ওয়াই-ফাই লিংক:" : "Open On Other Devices (Same Wi-Fi):"}
+            <ShieldCheck size={15} color="var(--navy)" />
+            <span style={{ fontSize: "12px", fontWeight: 700, color: "var(--navy)" }}>
+              {isBn ? "অন্য ফোন থেকে দেখার লিংক:" : "Open on another phone or PC:"}
             </span>
             <code
               className="font-mono font-tabular"
               style={{
-                background: "var(--navy-alpha-10)",
-                padding: "3px 8px",
+                background: "var(--navy-alpha-08)",
+                padding: "2px 7px",
                 borderRadius: "4px",
                 fontSize: "12px",
                 fontWeight: 800,
@@ -315,138 +516,95 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
               {networkAccessUrl}
             </code>
             {defaultGateway && (
-              <span style={{ fontSize: "11px", color: "var(--navy-alpha-70)" }}>
-                ({isBn ? "গেটওয়ে" : "Gateway"}: {defaultGateway})
+              <span style={{ fontSize: "11px", color: "var(--navy-alpha-75)" }}>
+                ({isBn ? "ওয়াই-ফাই রাউটার" : "Wi-Fi Router"}: {defaultGateway})
               </span>
             )}
           </div>
 
-          {/* Tab Filters */}
-          <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-            <button
-              onClick={() => setActiveTab("all")}
-              className="btn font-tabular"
-              style={{
-                padding: "4px 10px",
-                fontSize: "12px",
-                fontWeight: 800,
-                borderRadius: "6px",
-                cursor: "pointer",
-                background: activeTab === "all" ? "var(--navy)" : "var(--navy-alpha-10)",
-                color: activeTab === "all" ? "var(--cream)" : "var(--navy)",
-                border: "1px solid var(--navy-alpha-20)"
-              }}
-            >
-              {isBn ? "সকল ডিভাইস" : "All Devices"} ({devices.length})
-            </button>
-            <button
-              onClick={() => setActiveTab("consoles")}
-              className="btn font-tabular"
-              style={{
-                padding: "4px 10px",
-                fontSize: "12px",
-                fontWeight: 800,
-                borderRadius: "6px",
-                cursor: "pointer",
-                background: activeTab === "consoles" ? "var(--coral)" : "var(--navy-alpha-10)",
-                color: "var(--navy)",
-                border: "1px solid var(--navy-alpha-20)"
-              }}
-            >
-              ● {isBn ? "ওয়েব কনসোল" : "Active Consoles"} ({activeConsoles.length})
-            </button>
-            <button
-              onClick={() => setActiveTab("lan")}
-              className="btn font-tabular"
-              style={{
-                padding: "4px 10px",
-                fontSize: "12px",
-                fontWeight: 800,
-                borderRadius: "6px",
-                cursor: "pointer",
-                background: activeTab === "lan" ? "var(--navy)" : "var(--navy-alpha-10)",
-                color: activeTab === "lan" ? "var(--cream)" : "var(--navy)",
-                border: "1px solid var(--navy-alpha-20)"
-              }}
-            >
-              {isBn ? "নেটওয়ার্ক ডিভাইস" : "LAN Endpoints"} ({lanOnlyDevices.length})
-            </button>
+          <div
+            role="tablist"
+            aria-label={isBn ? "ডিভাইস ফিল্টার ট্যাব" : "Filter devices by safety status"}
+            className="device-filter-tablist"
+          >
+            {filterTabs.map((tab) => {
+              const selected = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => setActiveTab(tab.id)}
+                  className="device-filter-tab font-tabular"
+                >
+                  {tab.label} ({tab.count})
+                </button>
+              );
+            })}
           </div>
         </div>
 
-        {/* Collapsible Network Limitation & Air-Gap Details */}
-        <div style={{ borderBottom: "1px solid var(--navy-alpha-15)" }}>
-          <button
-            onClick={() => setShowNetworkInfo(!showNetworkInfo)}
-            style={{
-              width: "100%",
-              padding: "8px 22px",
-              background: "transparent",
-              border: "none",
-              cursor: "pointer",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              fontSize: "12px",
-              fontWeight: 700,
-              color: "var(--navy-alpha-85)"
-            }}
-          >
-            <span style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-              <Info size={14} color="var(--navy)" />
-              {isBn
-                ? "ডিভাইস শনাক্তকরণ কৌশল ও নেটওয়ার্ক আইসোলেশন নোট দেখুন"
-                : "How Prohori AI discovers LAN devices without client software (Wi-Fi restrictions guide)"}
-            </span>
-            {showNetworkInfo ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-          </button>
+        {/* Simple Beginner Help Accordion (Native <details>, no heading inside <summary>) */}
+        <div style={{ padding: "8px 22px", borderBottom: "1px solid var(--navy-alpha-15)", background: "var(--cream)" }}>
+          <details className="device-security-details" style={{ marginTop: 0, borderTop: "none", paddingTop: 0 }}>
+            <summary className="device-security-summary" style={{ background: "transparent", border: "none", padding: "2px 0" }}>
+              <Info size={13} color="var(--navy)" />
+              <span>
+                {isBn
+                  ? "নতুন ব্যবহারকারী? এই নিরাপত্তা লেবেলগুলোর অর্থ সহজভাবে জানুন"
+                  : "New here? What do 'Risky', 'Has Weakness', and 'Possible Target' mean?"}
+              </span>
+            </summary>
 
-          {showNetworkInfo && (
             <div
               style={{
-                padding: "10px 22px 14px 22px",
-                background: "var(--navy-alpha-05)",
-                fontSize: "11px",
-                lineHeight: "1.5",
-                color: "var(--navy)"
+                marginTop: "8px",
+                padding: "10px 12px",
+                borderRadius: "6px",
+                background: "var(--navy-alpha-04)",
+                border: "1px solid var(--navy-alpha-15)",
+                fontSize: "11.5px",
+                lineHeight: "1.55",
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                gap: "10px"
               }}
             >
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-                <div>
-                  <strong>• Layer-2 ARP Cache & Subnet Sweep:</strong> Prohori AI passively interrogates the OS kernel ARP table and sweeps the local {subnet} subnet to discover all active devices without requiring software installation.
-                </div>
-                <div>
-                  <strong>• Air-Gapped OUI Vendor Resolution:</strong> MAC addresses are mapped against built-in IEEE hardware manufacturer prefixes (Apple, Samsung, Intel, TP-Link, Realtek, etc.) 100% offline.
-                </div>
-                <div>
-                  <strong>• AP Client Isolation:</strong> Some Wi-Fi routers disable direct client-to-client traffic on guest networks, which prevents devices from discovering each other until they open the web console.
-                </div>
-                <div>
-                  <strong>• Mobile Power-Saving / Sleep:</strong> iPhones and Android phones turn off their Wi-Fi radios when locked; unlocking the device immediately causes it to respond to network sweeps.
-                </div>
+              <div>
+                <strong>{isBn ? "• ঝুঁকিপূর্ণ (Risky):" : "• Risky / Needs Attention:"}</strong>{" "}
+                {isBn
+                  ? "এই ডিভাইসে অনিরাপদ খোলা দরজা (পোর্ট) বা সাম্প্রতিক নিরাপত্তা সতর্কতা পাওয়া গেছে।"
+                  : "This device leaves unsafe digital doors ('ports') open or triggered recent alerts."}
+              </div>
+              <div>
+                <strong>{isBn ? "• দুর্বলতা আছে (Weakness):" : "• Has Weakness (Vulnerable):"}</strong>{" "}
+                {isBn
+                  ? "পুরোনো সফটওয়্যার বা পাসওয়ার্ডহীন সেবার কারণে হ্যাকারদের জন্য ভেতরে ঢোকা সহজ।"
+                  : "Something specific—like unencrypted passwords or open file sharing—is easy to break into."}
+              </div>
+              <div>
+                <strong>{isBn ? "• সম্ভাব্য টার্গেট (Target):" : "• Possible Target:"}</strong>{" "}
+                {isBn
+                  ? "হ্যাকাররা সাধারণত রাউটার, মূল সার্ভার বা আগে আক্রমণ হওয়া ডিভাইসকে আগে লক্ষ্য করে।"
+                  : "Hackers often target routers, main servers, or devices that already received alerts."}
               </div>
             </div>
-          )}
+          </details>
         </div>
 
-        {/* Device List Body */}
-        <div style={{ padding: "16px 22px", overflowY: "auto", flex: 1 }}>
+        {/* Device List Panel */}
+        <div role="tabpanel" aria-label={filterTabs.find((t) => t.id === activeTab)?.label} style={{ padding: "14px 22px", overflowY: "auto", flex: 1 }}>
           {filteredDevices.length === 0 ? (
-            <div
-              style={{
-                textAlign: "center",
-                padding: "48px 16px",
-                color: "var(--navy-alpha-75)"
-              }}
-            >
-              <Wifi size={36} color="var(--navy-alpha-40)" style={{ margin: "0 auto 12px auto" }} />
+            <div style={{ textAlign: "center", padding: "40px 16px", color: "var(--navy-alpha-75)" }}>
+              <Wifi size={34} color="var(--navy-alpha-40)" style={{ margin: "0 auto 10px auto" }} />
               <p style={{ margin: 0, fontSize: "14px", fontWeight: 700 }}>
-                {isBn ? "এই ক্যাটাগরিতে কোনো ডিভাইস পাওয়া যায়নি" : "No devices found in this filter category"}
+                {isBn ? "এই তালিকায় কোনো ডিভাইস নেই" : "No devices in this group right now"}
               </p>
               <p style={{ margin: "6px 0 0 0", fontSize: "12px" }}>
                 {isBn
-                  ? "নেটওয়ার্ক রিফ্রেশ করতে 'নেটওয়ার্ক স্ক্যান' বাটনে ক্লিক করুন।"
-                  : "Click 'Scan LAN' above to sweep the Wi-Fi subnet."}
+                  ? "সব ডিভাইস দেখতে 'সব ডিভাইস' ট্যাবে যান অথবা 'সব ডিভাইস যাচাই করুন' বাটনে চাপ দিন।"
+                  : "Switch back to All Devices or click Check All Devices above."}
               </p>
             </div>
           ) : (
@@ -454,236 +612,409 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
               {filteredDevices.map((device) => {
                 const isCurrent = device.device_id === currentDeviceId || device.is_local_host;
                 const isConsole = device.has_active_console || device.status === "online";
-                const isReachable = device.status === "reachable";
+                const riskLevel = device.risk_level || "low";
+                const riskScore = device.risk_score ?? 0;
+                const riskMeta = RISK_LABEL[riskLevel] || RISK_LABEL.low;
+                const isHighOrCrit = riskLevel === "critical" || riskLevel === "high";
+                const needsAttention = isHighOrCrit || Boolean(device.is_vulnerable) || riskLevel === "medium";
+                const openPorts = device.open_ports || [];
+                const vulns = device.vulnerabilities || [];
+                const reasons = (isBn ? device.risk_reasons_bn : device.risk_reasons_en) || [];
+                const remediation = isBn ? device.remediation_bn : device.remediation_en;
+                const targetSummary = isBn ? device.target_likelihood_bn : device.target_likelihood_en;
 
                 return (
                   <div
                     key={device.device_id || device.ip_address}
                     style={{
                       display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      padding: "12px 16px",
+                      flexDirection: "column",
+                      padding: "13px 16px",
                       borderRadius: "8px",
-                      background: isConsole
-                        ? "var(--navy-alpha-10)"
-                        : "var(--navy-alpha-05)",
-                      border: `1.5px solid ${
-                        isCurrent
+                      background: isHighOrCrit ? "var(--coral-alpha-10)" : "var(--navy-alpha-04)",
+                      border: `${isHighOrCrit ? "2px" : "1.5px"} solid ${
+                        isHighOrCrit
                           ? "var(--coral)"
-                          : isConsole
-                          ? "var(--navy-alpha-30)"
-                          : "var(--navy-alpha-15)"
+                          : isCurrent
+                          ? "var(--navy)"
+                          : "var(--navy-alpha-20)"
                       }`,
-                      gap: "14px",
-                      flexWrap: "wrap"
+                      gap: "8px"
                     }}
                   >
-                    {/* Device Icon & Identity */}
-                    <div style={{ display: "flex", alignItems: "center", gap: "12px", minWidth: "240px", flex: 1 }}>
-                      <div
-                        style={{
-                          width: "36px",
-                          height: "36px",
-                          borderRadius: "8px",
-                          background: isConsole ? "var(--coral)" : "var(--cream)",
-                          border: "1px solid var(--navy-alpha-20)",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          flexShrink: 0
-                        }}
-                      >
-                        {getDeviceIcon(device)}
-                      </div>
-
-                      <div>
-                        <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                          <span style={{ fontSize: "14px", fontWeight: 800, color: "var(--navy)" }}>
-                            {device.device_name || "Network Endpoint"}
-                          </span>
-
-                          {device.is_local_host && (
-                            <span
-                              style={{
-                                fontSize: "10px",
-                                fontWeight: 800,
-                                textTransform: "uppercase",
-                                padding: "1px 6px",
-                                borderRadius: "4px",
-                                background: "var(--coral)",
-                                color: "var(--navy)"
-                              }}
-                            >
-                              {isBn ? "হোস্ট সার্ভার" : "HOST SERVER"}
-                            </span>
-                          )}
-
-                          {device.is_gateway && (
-                            <span
-                              style={{
-                                fontSize: "10px",
-                                fontWeight: 800,
-                                textTransform: "uppercase",
-                                padding: "1px 6px",
-                                borderRadius: "4px",
-                                background: "var(--navy)",
-                                color: "var(--cream)"
-                              }}
-                            >
-                              {isBn ? "গেটওয়ে" : "GATEWAY"}
-                            </span>
-                          )}
-
-                          {isConsole && !device.is_local_host && (
-                            <span
-                              style={{
-                                fontSize: "10px",
-                                fontWeight: 800,
-                                textTransform: "uppercase",
-                                padding: "1px 6px",
-                                borderRadius: "4px",
-                                background: "var(--coral)",
-                                color: "var(--navy)"
-                              }}
-                            >
-                              {isBn ? "ওয়েব কনসোল" : "CONSOLE ACTIVE"}
-                            </span>
-                          )}
-                        </div>
-
-                        {/* MAC Address & Hardware Manufacturer */}
-                        <div
-                          className="font-mono font-tabular"
-                          style={{
-                            fontSize: "11px",
-                            color: "var(--navy-alpha-75)",
-                            marginTop: "2px"
-                          }}
-                        >
-                          {device.mac_address && device.mac_address !== "REMOTE_BROWSER"
-                            ? `${device.mac_address} • ${device.mac_vendor || "LAN Endpoint"}`
-                            : device.user_agent
-                            ? device.user_agent.slice(0, 50) + "..."
-                            : "Layer-2 Discovered Endpoint"}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* IP Address & Discovery Method */}
-                    <div style={{ minWidth: "150px" }}>
-                      <div
-                        style={{
-                          fontSize: "10px",
-                          fontWeight: 700,
-                          textTransform: "uppercase",
-                          color: "var(--navy-alpha-60)",
-                          marginBottom: "1px"
-                        }}
-                      >
-                        {isBn ? "আইপি ঠিকানা" : "IP ADDRESS"}
-                      </div>
-                      <code
-                        className="font-mono font-tabular"
-                        style={{
-                          fontSize: "13px",
-                          fontWeight: 800,
-                          color: "var(--navy)"
-                        }}
-                      >
-                        {device.ip_address}
-                      </code>
-                      <div style={{ fontSize: "10px", color: "var(--navy-alpha-65)", marginTop: "1px" }}>
-                        {device.discovery_source === "both"
-                          ? "LAN + Web Console"
-                          : device.discovery_source === "websocket_session"
-                          ? "Web Console Session"
-                          : "ARP Cache / Subnet Scan"}
-                      </div>
-                    </div>
-
-                    {/* Status & Last Seen */}
-                    <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
-                      <div>
+                    {/* Top Row: Device Name + Clear Plain Badges + IP & Activity */}
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        gap: "12px",
+                        flexWrap: "wrap"
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: "12px", minWidth: "240px", flex: 1 }}>
                         <div
                           style={{
-                            fontSize: "10px",
-                            fontWeight: 700,
-                            textTransform: "uppercase",
-                            color: "var(--navy-alpha-60)",
-                            marginBottom: "1px"
-                          }}
-                        >
-                          {isBn ? "স্থিতি" : "STATUS"}
-                        </div>
-                        <span
-                          className="font-mono font-tabular"
-                          style={{
-                            display: "inline-flex",
+                            width: "38px",
+                            height: "38px",
+                            borderRadius: "8px",
+                            background: isHighOrCrit || isConsole ? "var(--coral)" : "var(--cream)",
+                            border: "1px solid var(--navy-alpha-20)",
+                            display: "flex",
                             alignItems: "center",
-                            gap: "5px",
+                            justifyContent: "center",
+                            flexShrink: 0
+                          }}
+                        >
+                          {getDeviceIcon(device)}
+                        </div>
+
+                        <div>
+                          <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                            <span style={{ fontSize: "14.5px", fontWeight: 800, color: "var(--navy)" }}>
+                              {device.device_name || (isBn ? "নেটওয়ার্ক ডিভাইস" : "Connected Device")}
+                            </span>
+
+                            {/* Clear Safety Status Pill */}
+                            <span
+                              style={{
+                                fontSize: "11px",
+                                fontWeight: 800,
+                                padding: "2px 8px",
+                                borderRadius: "4px",
+                                background: isHighOrCrit
+                                  ? "var(--coral)"
+                                  : riskLevel === "medium"
+                                  ? "var(--navy)"
+                                  : "var(--navy-alpha-12)",
+                                color: riskLevel === "medium" ? "var(--cream)" : "var(--navy)"
+                              }}
+                            >
+                              {riskMeta.marker} {isBn ? riskMeta.bn : riskMeta.en}
+                            </span>
+
+                            {device.is_vulnerable && (
+                              <span
+                                style={{
+                                  fontSize: "10.5px",
+                                  fontWeight: 800,
+                                  padding: "2px 7px",
+                                  borderRadius: "4px",
+                                  background: "var(--navy)",
+                                  color: "var(--coral)",
+                                  border: "1px solid var(--coral)"
+                                }}
+                              >
+                                {isBn ? "দুর্বলতা আছে" : "Has Weakness"}
+                              </span>
+                            )}
+
+                            {device.is_attack_target && (
+                              <span
+                                style={{
+                                  fontSize: "10.5px",
+                                  fontWeight: 800,
+                                  padding: "2px 7px",
+                                  borderRadius: "4px",
+                                  background: "var(--cream)",
+                                  color: "var(--navy)",
+                                  border: "1.5px solid var(--navy)"
+                                }}
+                              >
+                                {isBn ? "সম্ভাব্য টার্গেট" : "Possible Target"}
+                              </span>
+                            )}
+
+                            {device.is_blocked && (
+                              <span
+                                style={{
+                                  fontSize: "10.5px",
+                                  fontWeight: 800,
+                                  padding: "2px 7px",
+                                  borderRadius: "4px",
+                                  background: "var(--navy)",
+                                  color: "var(--cream)"
+                                }}
+                              >
+                                {isBn ? "ব্লক করা" : "Blocked"}
+                              </span>
+                            )}
+                          </div>
+
+                          <div
+                            style={{
+                              fontSize: "11.5px",
+                              color: "var(--navy-alpha-75)",
+                              marginTop: "2px",
+                              fontWeight: 600
+                            }}
+                          >
+                            {getFriendlyTypeLabel(device)}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{ display: "flex", alignItems: "center", gap: "18px", flexWrap: "wrap" }}>
+                        <div>
+                          <div style={{ fontSize: "10px", fontWeight: 700, color: "var(--navy-alpha-65)" }}>
+                            {isBn ? "আইপি ঠিকানা" : "Address (IP)"}
+                          </div>
+                          <code className="font-mono font-tabular" style={{ fontSize: "12.5px", fontWeight: 800 }}>
+                            {device.ip_address}
+                          </code>
+                        </div>
+
+                        <div>
+                          <div style={{ fontSize: "10px", fontWeight: 700, color: "var(--navy-alpha-65)" }}>
+                            {isBn ? "সর্বশেষ সক্রিয়" : "Last Active"}
+                          </div>
+                          <div style={{ fontSize: "11.5px", fontWeight: 700 }}>
+                            <span className="font-tabular">{formatRelativeTime(device.last_seen)}</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Plain-Language 1-Sentence Verdict Strip */}
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        flexWrap: "wrap",
+                        gap: "8px",
+                        padding: "7px 11px",
+                        borderRadius: "6px",
+                        background: "var(--cream)",
+                        border: "1px solid var(--navy-alpha-15)",
+                        fontSize: "12px"
+                      }}
+                    >
+                      <span style={{ fontWeight: 700, color: "var(--navy)" }}>
+                        {targetSummary ||
+                          (isBn
+                            ? "নিরাপত্তা যাচাই করতে 'সব ডিভাইস যাচাই করুন' চাপুন"
+                            : "Click 'Check All Devices' to check for open risks")}
+                      </span>
+
+                      <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                        <span
+                          className="font-tabular"
+                          style={{
                             fontSize: "11px",
                             fontWeight: 800,
                             padding: "2px 7px",
                             borderRadius: "4px",
-                            background: isConsole
+                            background: openPorts.some((p) => p.risk === "critical" || p.risk === "high")
                               ? "var(--coral)"
-                              : isReachable
-                              ? "var(--navy)"
-                              : "var(--navy-alpha-15)",
-                            color: isReachable && !isConsole ? "var(--cream)" : "var(--navy)"
-                          }}
-                        >
-                          <span
-                            style={{
-                              width: "6px",
-                              height: "6px",
-                              borderRadius: "50%",
-                              background: isReachable && !isConsole ? "var(--cream)" : "var(--navy)",
-                              display: "inline-block"
-                            }}
-                          />
-                          {isConsole
-                            ? isBn
-                              ? "অনলাইন"
-                              : "ONLINE"
-                            : isReachable
-                            ? isBn
-                              ? "সক্রিয়"
-                              : "REACHABLE"
-                            : isBn
-                            ? "শনাক্ত"
-                            : "DETECTED"}
-                        </span>
-                      </div>
-
-                      <div style={{ minWidth: "80px" }}>
-                        <div
-                          style={{
-                            fontSize: "10px",
-                            fontWeight: 700,
-                            textTransform: "uppercase",
-                            color: "var(--navy-alpha-60)",
-                            marginBottom: "1px"
-                          }}
-                        >
-                          {isBn ? "সর্বশেষ" : "LAST SEEN"}
-                        </div>
-                        <div
-                          style={{
-                            display: "flex",
-                            alignItems: "center",
-                            gap: "4px",
-                            fontSize: "11px",
-                            fontWeight: 700,
+                              : "var(--navy-alpha-08)",
                             color: "var(--navy)"
                           }}
                         >
-                          <Clock size={11} color="var(--navy-alpha-60)" />
-                          <span className="font-tabular">{formatRelativeTime(device.last_seen)}</span>
-                        </div>
+                          {openPorts.length > 0
+                            ? isBn
+                              ? `${openPorts.length}টি খোলা সার্ভিস`
+                              : `${openPorts.length} Open Service${openPorts.length > 1 ? "s" : ""}`
+                            : isBn
+                            ? "ঝুঁকিপূর্ণ সেবা নেই"
+                            : "0 Risky Ports Open"}
+                        </span>
+
+                        {(device.correlated_alerts_count ?? 0) > 0 && (
+                          <span
+                            className="font-tabular"
+                            style={{
+                              fontSize: "11px",
+                              fontWeight: 800,
+                              padding: "2px 7px",
+                              borderRadius: "4px",
+                              background: "var(--navy)",
+                              color: "var(--cream)"
+                            }}
+                          >
+                            {device.correlated_alerts_count} {isBn ? "টি সতর্কতা" : device.correlated_alerts_count === 1 ? "Alert" : "Alerts"}
+                          </span>
+                        )}
                       </div>
                     </div>
+
+                    {/* Plain Immediate Explanation + Quick Action for Flagged Devices */}
+                    {needsAttention && reasons.length > 0 && (
+                      <div
+                        style={{
+                          padding: "9px 12px",
+                          borderRadius: "6px",
+                          background: "var(--cream)",
+                          border: "1px solid var(--coral)",
+                          fontSize: "12px",
+                          lineHeight: "1.5",
+                          display: "grid",
+                          gap: "4px"
+                        }}
+                      >
+                        <div>
+                          <strong>{isBn ? "কেন এটি ঝুঁকিপূর্ণ:" : "Why it matters:"}</strong> {reasons[0]}
+                        </div>
+                        {remediation && (
+                          <div>
+                            <strong>{isBn ? "কী করবেন:" : "What to do:"}</strong> {remediation}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Collapsible Full Reasons, Fix Steps & Technical Details */}
+                    <details className="device-security-details">
+                      <summary className="device-security-summary">
+                        <span>
+                          {isBn
+                            ? "বিস্তারিত কারণ, সমাধান এবং প্রযুক্তিগত তথ্য দেখুন"
+                            : "See full reasons, fix steps & technical details"}
+                        </span>
+                      </summary>
+
+                      <div
+                        style={{
+                          marginTop: "8px",
+                          padding: "11px 12px",
+                          borderRadius: "6px",
+                          background: "var(--cream)",
+                          border: "1px solid var(--navy-alpha-15)",
+                          display: "grid",
+                          gap: "10px",
+                          fontSize: "12px"
+                        }}
+                      >
+                        {reasons.length > 0 && (
+                          <div>
+                            <div style={{ fontWeight: 800, fontSize: "11.5px", marginBottom: "4px" }}>
+                              {isBn ? "সবগুলো কারণ" : "What Prohori Found"}
+                            </div>
+                            <ul style={{ margin: 0, paddingLeft: "18px", display: "grid", gap: "4px", lineHeight: "1.45" }}>
+                              {reasons.map((r, i) => (
+                                <li key={i}>{r}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+
+                        {remediation && (
+                          <div
+                            style={{
+                              padding: "8px 10px",
+                              borderRadius: "6px",
+                              background: "var(--navy)",
+                              color: "var(--cream)",
+                              fontSize: "12px",
+                              lineHeight: "1.45"
+                            }}
+                          >
+                            <strong>{isBn ? "সমাধানের সহজ উপায়:" : "Recommended Fix:"}</strong> {remediation}
+                          </div>
+                        )}
+
+                        {/* Progressive Disclosure: Advanced Ports, CVEs & Hardware Info */}
+                        <details
+                          className="device-security-details"
+                          style={{ marginTop: "2px", paddingTop: "6px" }}
+                        >
+                          <summary
+                            className="device-security-summary"
+                            style={{ fontSize: "11px", background: "var(--navy-alpha-04)" }}
+                          >
+                            <span>
+                              {isBn
+                                ? `প্রযুক্তিগত তথ্য দেখুন (${openPorts.length} পোর্ট, ${vulns.length} CVE, স্কোর ${riskScore}/100)`
+                                : `Show technical details (${openPorts.length} port(s), ${vulns.length} CVE/finding(s), score ${riskScore}/100)`}
+                            </span>
+                          </summary>
+
+                          <div style={{ marginTop: "8px", display: "grid", gap: "8px", fontSize: "11.5px" }}>
+                            <div
+                              className="font-mono"
+                              style={{
+                                padding: "6px 8px",
+                                borderRadius: "4px",
+                                background: "var(--navy-alpha-04)",
+                                border: "1px solid var(--navy-alpha-12)",
+                                display: "flex",
+                                flexWrap: "wrap",
+                                gap: "12px"
+                              }}
+                            >
+                              <span>MAC: {device.mac_address || "N/A"}</span>
+                              <span>Vendor: {device.mac_vendor || "N/A"}</span>
+                              <span>Risk Score: {riskScore}/100</span>
+                              {device.active_incident_id && <span>Incident: {device.active_incident_id}</span>}
+                            </div>
+
+                            {vulns.length > 0 && (
+                              <div style={{ display: "grid", gap: "5px" }}>
+                                <div style={{ fontWeight: 800, fontSize: "11px" }}>
+                                  {isBn ? "সনাক্তকৃত দুর্বলতা (CVE / Weaknesses)" : "Detected Vulnerabilities & Rules"}
+                                </div>
+                                {vulns.map((v, i) => (
+                                  <div
+                                    key={`${v.id}-${i}`}
+                                    style={{
+                                      padding: "6px 8px",
+                                      borderRadius: "5px",
+                                      background: "var(--coral-alpha-15)",
+                                      border: "1px solid var(--coral)"
+                                    }}
+                                  >
+                                    <div style={{ fontWeight: 800 }}>
+                                      <code>{v.id}</code> — {v.title}
+                                      {v.cvss ? ` (CVSS ${v.cvss})` : ""}
+                                      {v.port ? ` [TCP ${v.port}]` : ""}
+                                    </div>
+                                    {v.mitigation && (
+                                      <div style={{ fontSize: "11px", marginTop: "2px", color: "var(--navy-alpha-85)" }}>
+                                        {v.mitigation}
+                                      </div>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {openPorts.length > 0 && (
+                              <div style={{ overflowX: "auto" }}>
+                                <div style={{ fontWeight: 800, fontSize: "11px", marginBottom: "4px" }}>
+                                  {isBn ? "সক্রিয় পোর্ট ও সার্ভিস তালিকা" : "Open Ports & Service Signals"}
+                                </div>
+                                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "11.5px" }}>
+                                  <thead>
+                                    <tr style={{ background: "var(--navy)", color: "var(--cream)", textAlign: "left" }}>
+                                      <th scope="col" style={{ padding: "4px 8px" }}>Port</th>
+                                      <th scope="col" style={{ padding: "4px 8px" }}>Service</th>
+                                      <th scope="col" style={{ padding: "4px 8px" }}>Signal</th>
+                                      <th scope="col" style={{ padding: "4px 8px" }}>Risk</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {openPorts.map((p) => (
+                                      <tr key={p.port} style={{ borderBottom: "1px solid var(--navy-alpha-15)" }}>
+                                        <td className="font-mono font-tabular" style={{ padding: "4px 8px", fontWeight: 800 }}>
+                                          {p.port}/{p.protocol}
+                                        </td>
+                                        <td style={{ padding: "4px 8px" }}>{p.service}</td>
+                                        <td className="font-mono" style={{ padding: "4px 8px", fontSize: "11px" }}>
+                                          {p.banner || "active"}
+                                        </td>
+                                        <td style={{ padding: "4px 8px", fontWeight: 800, textTransform: "uppercase" }}>
+                                          {p.risk}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            )}
+                          </div>
+                        </details>
+                      </div>
+                    </details>
                   </div>
                 );
               })}
@@ -696,18 +1027,21 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
           style={{
             padding: "12px 22px",
             borderTop: "1px solid var(--navy-alpha-15)",
-            background: "var(--navy-alpha-05)",
+            background: "var(--navy-alpha-04)",
             display: "flex",
             alignItems: "center",
-            justifyContent: "space-between"
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: "8px"
           }}
         >
-          <span style={{ fontSize: "11px", color: "var(--navy-alpha-75)", fontWeight: 600 }}>
+          <span style={{ fontSize: "11.5px", color: "var(--navy-alpha-75)", fontWeight: 600 }}>
             {isBn
-              ? "রিয়েল-টাইমে আর্প এবং ওয়েবসকেটের মাধ্যমে স্বয়ংক্রিয়ভাবে সিঙ্ক্রোনাইজ হয়।"
-              : "Synchronized in real-time via Layer-2 ARP discovery and WebSocket telemetry."}
+              ? "ডিভাইসগুলো স্বয়ংক্রিয়ভাবে রিয়েল-টাইমে পর্যবেক্ষণ ও আপডেট করা হয়।"
+              : "Updates automatically in real time when devices join or risks change."}
           </span>
           <button
+            type="button"
             onClick={onClose}
             className="btn"
             style={{

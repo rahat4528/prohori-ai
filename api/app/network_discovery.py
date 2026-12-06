@@ -12,10 +12,251 @@ import os
 import re
 import socket
 import subprocess
+import sys
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
+_REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+_kb_cve_matcher: Any = None
+try:
+    from sensors.discovery.cve_matcher import cve_matcher as _kb_cve_matcher
+except ImportError:
+    _kb_cve_matcher = None
+
 logger = logging.getLogger("prohori.discovery.network")
+
+# Non-invasive LAN port & security posture catalog:
+# (service_name, exposure_severity, base_points, risk_reason_en, risk_reason_bn, reference_id, remediation_en, remediation_bn)
+PORT_SECURITY_PROFILES: dict[int, tuple[str, str, int, str, str, str, str, str]] = {
+    23: (
+        "telnet",
+        "critical",
+        40,
+        "Old unencrypted login (Telnet) is open — anyone on Wi-Fi could read passwords",
+        "পুরোনো এনক্রিপ্টবিহীন লগইন (টেলনেট) খোলা — ওয়াই-ফাইয়ে অন্য কেউ পাসওয়ার্ড দেখে ফেলতে পারে",
+        "CWE-319",
+        "Turn off Telnet in device settings and use secure encrypted SSH instead.",
+        "ডিভাইসের সেটিংস থেকে টেলনেট বন্ধ করুন এবং নিরাপদ এনক্রিপ্টেড SSH ব্যবহার করুন।",
+    ),
+    21: (
+        "ftp",
+        "high",
+        25,
+        "Unsafe file transfer (FTP) is open — files and passwords travel unprotected",
+        "অনিরাপদ ফাইল আদান-প্রদান (FTP) খোলা — ফাইল ও পাসওয়ার্ড সুরক্ষা ছাড়াই যায়",
+        "CWE-319",
+        "Turn off FTP in settings if not needed, or switch to encrypted SFTP.",
+        "প্রয়োজন না হলে FTP বন্ধ করুন অথবা নিরাপদ SFTP ব্যবহার করুন।",
+    ),
+    445: (
+        "smb",
+        "high",
+        25,
+        "Windows File Sharing (port 445) is open on Wi-Fi — attackers and ransomware use this to spread",
+        "উইন্ডোজ ফাইল শেয়ারিং (পোর্ট ৪৪৫) খোলা রয়েছে — হ্যাকার ও র‍্যানসমওয়্যার ছড়ানোর অন্যতম পথ",
+        "T1021.002",
+        "Turn off File Sharing on public/shared Wi-Fi, or block port 445 in Windows Firewall.",
+        "শেয়ার্ড ওয়াই-ফাইয়ে ফাইল শেয়ারিং বন্ধ করুন অথবা উইন্ডোজ ফায়ারওয়ালে পোর্ট ৪৪৫ ব্লক করুন।",
+    ),
+    139: (
+        "netbios-ssn",
+        "medium",
+        18,
+        "Old Windows folder sharing (NetBIOS) is open to other devices nearby",
+        "পুরোনো উইন্ডোজ ফোল্ডার শেয়ারিং (NetBIOS) নেটওয়ার্কে খোলা রয়েছে",
+        "T1021.002",
+        "Turn off NetBIOS sharing unless an older printer or shared drive requires it.",
+        "পুরোনো প্রিন্টার বা শেয়ার্ড ড্রাইভ না লাগলে NetBIOS শেয়ারিং বন্ধ রাখুন।",
+    ),
+    135: (
+        "msrpc",
+        "medium",
+        14,
+        "Windows background remote service (RPC) is reachable from your Wi-Fi",
+        "উইন্ডোজের ব্যাকগ্রাউন্ড রিমোট সেবা (RPC) ওয়াই-ফাই থেকে পাওয়া যাচ্ছে",
+        "T1021",
+        "Keep Windows Firewall turned ON for Wi-Fi networks to block unwanted access.",
+        "অপ্রয়োজনীয় সংযোগ ঠেকাতে ওয়াই-ফাইয়ের জন্য উইন্ডোজ ফায়ারওয়াল চালু রাখুন।",
+    ),
+    3389: (
+        "rdp",
+        "high",
+        30,
+        "Remote Desktop (RDP) is open — hackers frequently try password guessing to take over PCs",
+        "রিমোট ডেস্কটপ (RDP) খোলা — হ্যাকাররা পাসওয়ার্ড অনুমান করে পিসির নিয়ন্ত্রণ নিতে পারে",
+        "T1021.001",
+        "Turn off Remote Desktop when unused, or require a strong password and VPN.",
+        "প্রয়োজন না হলে রিমোট ডেস্কটপ বন্ধ করুন, অথবা শক্তিশালী পাসওয়ার্ড ও VPN ব্যবহার করুন।",
+    ),
+    5900: (
+        "vnc",
+        "high",
+        25,
+        "Screen sharing (VNC) is open — someone on Wi-Fi could try viewing or controlling this screen",
+        "স্ক্রিন শেয়ারিং (VNC) খোলা — একই নেটওয়ার্ক থেকে কেউ স্ক্রিন দেখার চেষ্টা করতে পারে",
+        "T1021.005",
+        "Turn off screen sharing when finished or protect it with a strong password.",
+        "কাজ শেষে স্ক্রিন শেয়ারিং বন্ধ করুন অথবা শক্তিশালী পাসওয়ার্ড দিন।",
+    ),
+    6379: (
+        "redis",
+        "high",
+        30,
+        "Data cache service (Redis) is open on Wi-Fi — unprotected instances let anyone read or erase data",
+        "Redis ডাটা সার্ভিস ওয়াই-ফাইয়ে খোলা — পাসওয়ার্ড না থাকলে যে কেউ ডাটা দেখতে বা মুছতে পারে",
+        "T1190",
+        "Set a strong password in Redis and limit access to this device only (127.0.0.1).",
+        "Redis-এ শক্তিশালী পাসওয়ার্ড দিন এবং কেবল এই ডিভাইস (127.0.0.1) থেকে ব্যবহার সীমিত করুন।",
+    ),
+    3306: (
+        "mysql",
+        "high",
+        25,
+        "MySQL database is open on Wi-Fi — attackers scan for databases to steal stored records",
+        "MySQL ডাটাবেজ ওয়াই-ফাইয়ে খোলা — হ্যাকাররা তথ্য চুরির জন্য খোলা ডাটাবেজ খোঁজে",
+        "T1190",
+        "Use a strong database password and block access from other Wi-Fi devices unless required.",
+        "শক্তিশালী ডাটাবেজ পাসওয়ার্ড দিন এবং অন্য ডিভাইস থেকে অ্যাক্সেস বন্ধ রাখুন।",
+    ),
+    5432: (
+        "postgresql",
+        "high",
+        22,
+        "PostgreSQL database is open on this device — restrict access if other PCs don't need it",
+        "PostgreSQL ডাটাবেজ এই ডিভাইসে খোলা রয়েছে — অন্য পিসির প্রয়োজন না হলে বন্ধ রাখুন",
+        "T1190",
+        "Limit database connections to trusted apps only and turn on password login.",
+        "কেবল বিশ্বস্ত অ্যাপের জন্য ডাটাবেজ সংযোগ সীমিত করুন এবং পাসওয়ার্ড চালু রাখুন।",
+    ),
+    27017: (
+        "mongodb",
+        "high",
+        25,
+        "MongoDB database is open on Wi-Fi — hackers target open databases for data theft",
+        "MongoDB ডাটাবেজ ওয়াই-ফাইয়ে খোলা — তথ্য চুরির জন্য হ্যাকাররা এটি টার্গেট করে",
+        "T1190",
+        "Turn on database login authentication and block Wi-Fi access if only used locally.",
+        "ডাটাবেজ পাসওয়ার্ড লগইন চালু করুন এবং কেবল নিজের ডিভাইসে সীমাবদ্ধ রাখুন।",
+    ),
+    1883: (
+        "mqtt",
+        "high",
+        20,
+        "Smart-home / IoT messaging service (MQTT) is running without encryption",
+        "স্মার্ট হোম / IoT মেসেজিং সেবা (MQTT) এনক্রিপশন ছাড়াই চলছে",
+        "CWE-319",
+        "Keep smart-home devices on Guest Wi-Fi or turn on encrypted MQTTS in device settings.",
+        "স্মার্ট ডিভাইসগুলোকে গেস্ট ওয়াই-ফাইয়ে রাখুন অথবা এনক্রিপ্টেড MQTTS চালু করুন।",
+    ),
+    22: (
+        "ssh",
+        "medium",
+        10,
+        "Remote command login (SSH) is open — attackers often try password guessing here",
+        "রিমোট কমান্ড লগইন (SSH) চালু — হ্যাকাররা এখানে পাসওয়ার্ড অনুমানের চেষ্টা করতে পারে",
+        "T1021.004",
+        "Use a strong unique password or SSH login keys instead of default passwords.",
+        "ডিফল্ট পাসওয়ার্ড বদলে শক্তিশালী পাসওয়ার্ড বা SSH কী ব্যবহার করুন।",
+    ),
+    80: (
+        "http",
+        "medium",
+        12,
+        "Unencrypted web / setup page (HTTP) is open on this device",
+        "এনক্রিপশনবিহীন ওয়েব / সেটআপ পেজ (HTTP) এই ডিভাইসে খোলা রয়েছে",
+        "CWE-319",
+        "Make sure the admin setup page uses a strong password instead of the default one.",
+        "ডিভাইসের সেটআপ বা অ্যাডমিন পেজে ডিফল্ট পাসওয়ার্ড বদলে শক্তিশালী পাসওয়ার্ড দিন।",
+    ),
+    8080: (
+        "http-proxy",
+        "medium",
+        12,
+        "Secondary web service (port 8080) is open — verify no admin panel is left unlocked",
+        "অতিরিক্ত ওয়েব সার্ভিস (পোর্ট ৮০৮০) খোলা — কোনো অ্যাডমিন পেজ উন্মুক্ত কি না যাচাই করুন",
+        "T1190",
+        "Make sure any app running on port 8080 requires a password or is kept updated.",
+        "পোর্ট ৮০৮০-এ চলা অ্যাপটি আপডেট রাখুন এবং পাসওয়ার্ড সুরক্ষা নিশ্চিত করুন।",
+    ),
+    443: (
+        "https",
+        "low",
+        3,
+        "Encrypted web page (HTTPS) is active",
+        "সুরক্ষিত ওয়েব পেজ (HTTPS) চালু রয়েছে",
+        "T1190",
+        "Encrypted HTTPS is safe for normal browsing; keep device updates current.",
+        "সুরক্ষিত HTTPS চালু আছে; ডিভাইসের নিয়মিত আপডেট রাখুন।",
+    ),
+    53: (
+        "dns",
+        "low",
+        4,
+        "Network name helper (DNS) is active on this device",
+        "নেটওয়ার্ক নাম সহায়ক সেবা (DNS) এই ডিভাইসে চালু রয়েছে",
+        "T1046",
+        "Normal for Wi-Fi routers; ensure remote internet management is turned off.",
+        "ওয়াই-ফাই রাউটারের জন্য স্বাভাবিক; রিমোট ইন্টারনেট অ্যাক্সেস বন্ধ আছে কি না দেখুন।",
+    ),
+    3000: (
+        "prohori-console",
+        "low",
+        3,
+        "This device runs the Prohori security dashboard website",
+        "এই ডিভাইসটি প্রহরী নিরাপত্তা ড্যাশবোর্ড ওয়েবসাইট চালাচ্ছে",
+        "T1190",
+        "If using public Wi-Fi, set a PROHORI_API_KEY password for extra protection.",
+        "পাবলিক ওয়াই-ফাইয়ে ব্যবহার করলে নিরাপত্তার জন্য PROHORI_API_KEY সেট করুন।",
+    ),
+    8000: (
+        "prohori-event-api",
+        "low",
+        4,
+        "Prohori security data service is listening on this device",
+        "প্রহরী নিরাপত্তা ডাটা সার্ভিস এই ডিভাইসে চালু রয়েছে",
+        "T1190",
+        "Keep your computer's firewall enabled when connected to untrusted Wi-Fi.",
+        "অচেনা ওয়াই-ফাইয়ে যুক্ত থাকলে কম্পিউটারের ফায়ারওয়াল চালু রাখুন।",
+    ),
+    8081: (
+        "prohori-honeypot",
+        "low",
+        2,
+        "Prohori decoy trap sensor is active to catch attackers safely",
+        "হ্যাকারদের ধরতে প্রহরীর সুরক্ষিত ফাঁদ (Honeypot) চালু রয়েছে",
+        "T1595.002",
+        "Protected trap sensor is working normally — no action needed.",
+        "সুরক্ষিত ফাঁদ সেন্সর সঠিকভাবে কাজ করছে — কিছু করার দরকার নেই।",
+    ),
+    8082: (
+        "prohori-ratelimiter",
+        "low",
+        2,
+        "Prohori traffic shield is active to block flood attacks",
+        "অতিরিক্ত ট্রাফিক আক্রমণ ঠেকাতে প্রহরীর সুরক্ষা শিল্ড চালু রয়েছে",
+        "T1499.002",
+        "Traffic shield is actively protecting your services — no action needed.",
+        "সুরক্ষা শিল্ড স্বাভাবিকভাবে কাজ করছে — কিছু করার দরকার নেই।",
+    ),
+    8083: (
+        "prohori-discovery",
+        "low",
+        2,
+        "Prohori device scanner helper is active",
+        "প্রহরী ডিভাইস স্ক্যানার সহায়ক সেবা চালু রয়েছে",
+        "T1046",
+        "Scanner helper only checks your own local Wi-Fi — no action needed.",
+        "স্ক্যানার কেবল আপনার নিজস্ব ওয়াই-ফাই পরীক্ষা করে — কিছু করার দরকার নেই।",
+    ),
+}
+
+LAN_SECURITY_SCAN_PORTS: list[int] = list(PORT_SECURITY_PROFILES.keys())
+_PROHORI_INTERNAL_PORTS = {3000, 8000, 8081, 8082, 8083}
+_SEVERITY_ORDER = {"critical": 4, "high": 3, "medium": 2, "low": 1}
 
 # Top IEEE OUI Manufacturer Database (100% offline air-gapped identification)
 OUI_DATABASE: dict[str, tuple[str, str]] = {
@@ -498,10 +739,316 @@ async def _resolve_hostname_async(ip: str, timeout: float = 0.4) -> str:
         return ""
 
 
+def _is_safe_lan_probe_ip(ip_str: str) -> bool:
+    """Strictly restrict active socket probes to private LAN or loopback IPs (blocks metadata/WAN SSRF)."""
+    try:
+        ip_obj = ipaddress.ip_address(ip_str.strip())
+    except ValueError:
+        return False
+    if ip_obj.is_link_local or ip_obj.is_multicast or ip_obj.is_unspecified:
+        return False
+    return bool(ip_obj.is_private or ip_obj.is_loopback)
+
+
+async def _probe_single_security_port(ip: str, port: int, timeout: float = 0.22) -> dict[str, Any] | None:
+    """Non-invasively check if a LAN service port is open and grab safe header banners."""
+    profile = PORT_SECURITY_PROFILES.get(port)
+    service_name = profile[0] if profile else f"tcp-{port}"
+    port_risk = profile[1] if profile else "low"
+    reason_en = profile[3] if profile else f"Open TCP port {port}"
+    reason_bn = profile[4] if profile else f"খোলা TCP পোর্ট {port}"
+    ref_id = profile[5] if profile else "T1046"
+
+    writer: asyncio.StreamWriter | None = None
+    try:
+        reader, active_writer = await asyncio.wait_for(asyncio.open_connection(ip, port), timeout=timeout)
+        writer = active_writer
+        banner = ""
+        try:
+            if port in (80, 8000, 8080, 8081, 8082, 8083, 3000):
+                active_writer.write(b"HEAD / HTTP/1.0\r\nHost: " + ip.encode("ascii") + b"\r\n\r\n")
+                await active_writer.drain()
+            raw = await asyncio.wait_for(reader.read(256), timeout=0.25)
+            banner = raw.decode(errors="ignore").strip().splitlines()[0] if raw else ""
+        except Exception:
+            banner = ""
+
+        cves: list[dict[str, Any]] = []
+        if _kb_cve_matcher is not None:
+            cves = _kb_cve_matcher.match_banner(banner, service=service_name, port=port)
+
+        return {
+            "port": port,
+            "protocol": "tcp",
+            "service": service_name,
+            "risk": port_risk,
+            "banner": banner or f"{service_name}_active",
+            "reason_en": reason_en,
+            "reason_bn": reason_bn,
+            "reference_id": ref_id,
+            "cve_matches": cves,
+        }
+    except Exception:
+        return None
+    finally:
+        if writer is not None:
+            writer.close()
+            try:
+                await writer.wait_closed()
+            except Exception:
+                pass
+
+
+async def inspect_host_ports(ip: str, timeout: float = 0.22) -> list[dict[str, Any]]:
+    """Inspect active ports & service CVE exposure on a single validated LAN IP."""
+    if not _is_safe_lan_probe_ip(ip):
+        return []
+    results = await asyncio.gather(
+        *[_probe_single_security_port(ip, p, timeout=timeout) for p in LAN_SECURITY_SCAN_PORTS],
+        return_exceptions=True,
+    )
+    open_ports = [r for r in results if isinstance(r, dict)]
+    open_ports.sort(key=lambda item: (-_SEVERITY_ORDER.get(str(item.get("risk", "low")), 0), int(item.get("port", 0))))
+    return open_ports
+
+
+def assess_device_security(
+    device: dict[str, Any],
+    db_intel: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Compute honest, explainable risk score, vulnerability list, and target classification for a device."""
+    enriched = dict(device)
+    open_ports: list[dict[str, Any]] = list(enriched.get("open_ports") or [])
+    intel = db_intel or {}
+
+    vulnerabilities: list[dict[str, Any]] = []
+    seen_vuln_ids: set[str] = set()
+    reasons_en: list[str] = []
+    reasons_bn: list[str] = []
+    remediations_en: list[str] = []
+    remediations_bn: list[str] = []
+
+    score = 0
+    is_gateway = bool(enriched.get("is_gateway"))
+    is_local_host = bool(enriched.get("is_local_host"))
+    has_console = bool(enriched.get("has_active_console"))
+    dev_type = str(enriched.get("device_type") or "unknown")
+    mac_vendor = str(enriched.get("mac_vendor") or "")
+
+    # 1. Inspect open service ports & banner CVE matches
+    non_internal_ports = [p for p in open_ports if int(p.get("port", 0)) not in _PROHORI_INTERNAL_PORTS]
+    for p_info in open_ports:
+        port_num = int(p_info.get("port", 0))
+        profile = PORT_SECURITY_PROFILES.get(port_num)
+        for cve in p_info.get("cve_matches") or []:
+            cve_id = str(cve.get("cve_id", ""))
+            if cve_id and cve_id not in seen_vuln_ids:
+                seen_vuln_ids.add(cve_id)
+                sev = str(cve.get("severity", "medium")).lower()
+                score += {"critical": 45, "high": 35, "medium": 20, "low": 10}.get(sev, 15)
+                vulnerabilities.append({
+                    "id": cve_id,
+                    "title": str(cve.get("name", cve_id)),
+                    "severity": sev,
+                    "cvss": cve.get("cvss"),
+                    "port": port_num,
+                    "source": "banner_cve_match",
+                    "mitigation": str(cve.get("mitigation", "")),
+                })
+                reasons_en.append(
+                    f"Outdated software found ({cve.get('name')} / {cve_id}) on port {port_num} — attackers can use this weakness."
+                )
+                reasons_bn.append(
+                    f"পুরোনো বা দুর্বল সফটওয়্যার পাওয়া গেছে: {cve.get('name')} ({cve_id}) — এটি দ্রুত আপডেট করা উচিত।"
+                )
+
+        if profile:
+            _, p_sev, p_pts, r_en, r_bn, ref_id, rem_en, rem_bn = profile
+            score += p_pts
+            if p_sev in ("critical", "high") or (is_gateway and port_num in (22, 23, 80, 8080)):
+                vuln_key = f"EXP-{ref_id}-{port_num}"
+                if vuln_key not in seen_vuln_ids:
+                    seen_vuln_ids.add(vuln_key)
+                    vulnerabilities.append({
+                        "id": ref_id,
+                        "title": r_en,
+                        "severity": p_sev,
+                        "cvss": None,
+                        "port": port_num,
+                        "source": "exposed_service",
+                        "mitigation": rem_en,
+                    })
+                if r_en not in reasons_en:
+                    reasons_en.append(r_en)
+                    reasons_bn.append(r_bn)
+                if rem_en not in remediations_en:
+                    remediations_en.append(rem_en)
+                    remediations_bn.append(rem_bn)
+
+    # 2. Correlate persisted telemetry (alerts, active incidents, blocked status)
+    alerts_count = int(intel.get("correlated_alerts_count", 0))
+    alerts_as_target = int(intel.get("alerts_as_target", 0))
+    alerts_as_source = int(intel.get("alerts_as_source", 0))
+    highest_alert_sev = str(intel.get("highest_alert_severity", "")).lower()
+    active_incident_id = intel.get("active_incident_id")
+    is_blocked = bool(intel.get("is_blocked", False))
+
+    for ev_cve in intel.get("event_cves") or []:
+        cid = str(ev_cve.get("cve_id", ""))
+        if cid and cid not in seen_vuln_ids:
+            seen_vuln_ids.add(cid)
+            sev = str(ev_cve.get("severity", "high")).lower()
+            score += {"critical": 40, "high": 30, "medium": 18, "low": 10}.get(sev, 15)
+            vulnerabilities.append({
+                "id": cid,
+                "title": str(ev_cve.get("name", cid)),
+                "severity": sev,
+                "cvss": ev_cve.get("cvss"),
+                "port": ev_cve.get("port"),
+                "source": "scanner_event",
+                "mitigation": str(ev_cve.get("mitigation", "")),
+            })
+
+    if active_incident_id:
+        score += 30
+        reasons_en.append(
+            f"Recent attacks or warnings were detected involving this device ({alerts_count} alert(s) recorded)."
+        )
+        reasons_bn.append(
+            f"এই ডিভাইসকে ঘিরে সম্প্রতি {alerts_count}টি নিরাপত্তা সতর্কতা শনাক্ত হয়েছে।"
+        )
+    elif alerts_count > 0:
+        score += {"critical": 28, "high": 22, "medium": 15, "low": 8}.get(highest_alert_sev, 10)
+        reasons_en.append(
+            f"Security monitor noticed {alerts_count} alert(s) involving this device."
+        )
+        reasons_bn.append(
+            f"এই ডিভাইস সম্পর্কিত {alerts_count}টি নিরাপত্তা সতর্কতা পাওয়া গেছে।"
+        )
+
+    if is_blocked:
+        score = max(score, 65)
+        reasons_en.append("Prohori automatically blocked this device because of suspicious activity.")
+        reasons_bn.append("সন্দেহজনক কার্যকলাপের কারণে প্রহরী এই ডিভাইসটিকে ব্লক করেছে।")
+
+    # 3. Structural infrastructure & device role exposure assessment
+    if is_gateway:
+        score += 15
+        reasons_en.append(
+            "This is your main Wi-Fi router — every device connects through it, so hackers target routers first."
+        )
+        reasons_bn.append(
+            "এটি আপনার প্রধান ওয়াই-ফাই রাউটার — সব ডিভাইস এর মাধ্যমে চলে বলে হ্যাকাররা আগে রাউটারকে টার্গেট করে।"
+        )
+        remediations_en.append("Change your router's default login password and keep its software updated.")
+        remediations_bn.append("রাউটারের ডিফল্ট পাসওয়ার্ড পরিবর্তন করুন এবং সফটওয়্যার আপডেট রাখুন।")
+
+    if is_local_host:
+        if non_internal_ports:
+            score += 8
+        reasons_en.append(
+            "This computer runs Prohori security controls, making it an important target to protect."
+        )
+        reasons_bn.append(
+            "এই কম্পিউটারটি প্রহরী নিরাপত্তা ব্যবস্থা চালাচ্ছে, তাই এটি সুরক্ষিত রাখা জরুরি।"
+        )
+        if has_console:
+            remediations_en.append("Turn on password protection (PROHORI_API_KEY) and keep Windows Firewall ON on public Wi-Fi.")
+            remediations_bn.append("পাবলিক ওয়াই-ফাইয়ে পাসওয়ার্ড (PROHORI_API_KEY) ও ফায়ারওয়াল চালু রাখুন।")
+
+    if dev_type == "iot":
+        score += 12
+        reasons_en.append(
+            "Smart gadget / IoT device — these often keep weak default passwords that attackers test first."
+        )
+        reasons_bn.append(
+            "স্মার্ট ডিভাইস / IoT — এসব ডিভাইসে প্রায়ই দুর্বল ডিফল্ট পাসওয়ার্ড থাকায় সহজেই আক্রমণের ঝুঁকি থাকে।"
+        )
+        remediations_en.append("Connect smart gadgets to Guest Wi-Fi so they cannot reach your computers.")
+        remediations_bn.append("স্মার্ট ডিভাইসগুলোকে গেস্ট ওয়াই-ফাইয়ে রাখুন যাতে মূল পিসি নিরাপদ থাকে।")
+
+    if "Generic Network Host" in mac_vendor and not is_gateway and not is_local_host:
+        score += 6
+        reasons_en.append("Unknown device brand — make sure you recognize this phone or PC on your Wi-Fi.")
+        reasons_bn.append("অজানা নির্মাতা — এই ডিভাইসটি আপনার পরিচিত কি না ওয়াই-ফাই তালিকা থেকে যাচাই করুন।")
+
+    score = min(100, max(0, score))
+
+    if score >= 75:
+        risk_level = "critical"
+    elif score >= 45:
+        risk_level = "high"
+    elif score >= 20:
+        risk_level = "medium"
+    else:
+        risk_level = "low"
+
+    is_vulnerable = any(v.get("source") == "banner_cve_match" or v.get("severity") in ("critical", "high") for v in vulnerabilities)
+    high_value_port = any(int(p.get("port", 0)) in (21, 22, 23, 80, 445, 3306, 3389, 5432, 6379, 8000, 8080) for p in open_ports)
+    is_attack_target = bool(
+        is_gateway
+        or (is_local_host and (len(open_ports) > 0 or alerts_as_target > 0))
+        or alerts_as_target > 0
+        or is_vulnerable
+        or high_value_port
+    )
+
+    if is_vulnerable:
+        exposure_role = "vulnerable"
+    elif alerts_as_source > 0 or is_blocked:
+        exposure_role = "suspicious_source"
+    elif is_attack_target:
+        exposure_role = "active_target"
+    else:
+        exposure_role = "monitored_low_risk"
+
+    if is_vulnerable:
+        target_en = f"Has {len(vulnerabilities)} security weakness(es) — easy target unless fixed"
+        target_bn = f"{len(vulnerabilities)}টি নিরাপত্তা দুর্বলতা রয়েছে — ঠিক না করলে হ্যাক হতে পারে"
+    elif exposure_role == "suspicious_source":
+        target_en = "Blocked or flagged for suspicious network behavior"
+        target_bn = "সন্দেহজনক কার্যকলাপের কারণে সতর্কতা বা ব্লক করা হয়েছে"
+    elif is_attack_target:
+        target_en = "Possible hacker target — important device (router/server) or open service"
+        target_bn = "হ্যাকারদের সম্ভাব্য টার্গেট — গুরুত্বপূর্ণ ডিভাইস (রাউটার/সার্ভার) বা খোলা সেবা রয়েছে"
+    else:
+        target_en = "Looks safe — no dangerous open services or active threats found"
+        target_bn = "নিরাপদ আছে — কোনো বিপজ্জনক সেবা বা সক্রিয় আক্রমণ পাওয়া যায়নি"
+
+    if not reasons_en:
+        reasons_en.append("No unsafe open services, software weaknesses, or security alerts were found.")
+        reasons_bn.append("কোনো বিপজ্জনক পোর্ট, সফটওয়্যার দুর্বলতা বা সতর্কতা পাওয়া যায়নি।")
+
+    if not remediations_en:
+        remediations_en.append("No urgent action needed right now. Keep your device updated.")
+        remediations_bn.append("এই মুহূর্তে বাড়তি কিছু করার দরকার নেই। ডিভাইস নিয়মিত আপডেট রাখুন।")
+
+    enriched.update({
+        "risk_score": score,
+        "risk_level": risk_level,
+        "exposure_role": exposure_role,
+        "is_vulnerable": is_vulnerable,
+        "is_attack_target": is_attack_target,
+        "is_blocked": is_blocked,
+        "correlated_alerts_count": alerts_count,
+        "active_incident_id": active_incident_id,
+        "open_ports": open_ports,
+        "vulnerabilities": vulnerabilities,
+        "risk_reasons_en": reasons_en,
+        "risk_reasons_bn": reasons_bn,
+        "target_likelihood_en": target_en,
+        "target_likelihood_bn": target_bn,
+        "remediation_en": remediations_en[0],
+        "remediation_bn": remediations_bn[0],
+    })
+    return enriched
+
+
 async def discover_lan_endpoints() -> list[dict[str, Any]]:
     """
-    Perform a complete, non-blocking LAN discovery pass.
-    Refreshes ARP cache, resolves hostnames concurrently off-loop, and identifies vendors.
+    Perform a complete, non-blocking LAN discovery and security risk inspection pass.
+    Refreshes ARP cache, probes safe LAN service ports, matches banners against local CVEs,
+    resolves hostnames concurrently off-loop, and computes initial risk profiles.
     """
     local_info = await asyncio.to_thread(get_host_device_info)
     local_ip = local_info["ip"]
@@ -516,24 +1063,7 @@ async def discover_lan_endpoints() -> list[dict[str, Any]]:
     # Step 2: Read OS ARP table off the event loop
     arp_entries = await asyncio.to_thread(parse_system_arp_table)
     discovered: list[dict[str, Any]] = []
-    seen_ips: set[str] = set()
-
-    # Always include the Host Server machine itself
-    discovered.append({
-        "device_id": f"host_{local_ip.replace('.', '_')}",
-        "device_name": local_info["device_name"],
-        "ip_address": local_ip,
-        "mac_address": "HOST_INTERFACE",
-        "mac_vendor": "Host Operating System",
-        "device_type": "server",
-        "discovery_source": "lan_arp_scan",
-        "status": "reachable",
-        "is_local_host": True,
-        "is_gateway": False,
-        "has_active_console": False,
-        "last_seen": datetime.now(UTC).isoformat()
-    })
-    seen_ips.add(local_ip)
+    seen_ips: set[str] = {local_ip}
 
     unique_entries: list[dict[str, str]] = []
     for entry in arp_entries:
@@ -542,15 +1072,41 @@ async def discover_lan_endpoints() -> list[dict[str, Any]]:
             seen_ips.add(ip)
             unique_entries.append(entry)
 
-    hostnames = await asyncio.gather(
-        *[_resolve_hostname_async(entry["ip"]) for entry in unique_entries]
+    # Cap active port/hostname probes cleanly so scans always finish quickly (<1.5s)
+    probe_targets = unique_entries[:24]
+    hostnames_task = asyncio.gather(*[_resolve_hostname_async(entry["ip"]) for entry in unique_entries])
+    host_ports_task = inspect_host_ports(local_ip)
+    lan_ports_task = asyncio.gather(*[inspect_host_ports(entry["ip"]) for entry in probe_targets])
+
+    hostnames, host_open_ports, lan_ports_list = await asyncio.gather(
+        hostnames_task,
+        host_ports_task,
+        lan_ports_task,
     )
 
-    for entry, hostname in zip(unique_entries, hostnames, strict=True):
+    # Include the Host Server machine with live inspected ports + risk profile
+    discovered.append(
+        assess_device_security({
+            "device_id": f"host_{local_ip.replace('.', '_')}",
+            "device_name": local_info["device_name"],
+            "ip_address": local_ip,
+            "mac_address": "HOST_INTERFACE",
+            "mac_vendor": "Host Operating System",
+            "device_type": "server",
+            "discovery_source": "lan_arp_scan",
+            "status": "reachable",
+            "is_local_host": True,
+            "is_gateway": False,
+            "has_active_console": False,
+            "open_ports": host_open_ports,
+            "last_seen": datetime.now(UTC).isoformat(),
+        })
+    )
+
+    for idx, (entry, hostname) in enumerate(zip(unique_entries, hostnames, strict=True)):
         ip = entry["ip"]
         mac = entry["mac"]
         is_gw = (ip == gateway_ip)
-
         vendor, dev_type = resolve_mac_vendor_and_type(mac, is_gateway=is_gw)
 
         if is_gw:
@@ -560,19 +1116,25 @@ async def discover_lan_endpoints() -> list[dict[str, Any]]:
         else:
             device_name = f"{vendor} Device"
 
-        discovered.append({
-            "device_id": f"lan_{ip.replace('.', '_')}",
-            "device_name": device_name,
-            "ip_address": ip,
-            "mac_address": mac,
-            "mac_vendor": vendor,
-            "device_type": dev_type,
-            "discovery_source": "lan_arp_scan",
-            "status": "reachable" if is_gw else "detected",
-            "is_local_host": False,
-            "is_gateway": is_gw,
-            "has_active_console": False,
-            "last_seen": datetime.now(UTC).isoformat()
-        })
+        ep_ports = lan_ports_list[idx] if idx < len(lan_ports_list) else []
+        ep_status = "reachable" if (is_gw or len(ep_ports) > 0) else "detected"
+
+        discovered.append(
+            assess_device_security({
+                "device_id": f"lan_{ip.replace('.', '_')}",
+                "device_name": device_name,
+                "ip_address": ip,
+                "mac_address": mac,
+                "mac_vendor": vendor,
+                "device_type": dev_type,
+                "discovery_source": "lan_arp_scan",
+                "status": ep_status,
+                "is_local_host": False,
+                "is_gateway": is_gw,
+                "has_active_console": False,
+                "open_ports": ep_ports,
+                "last_seen": datetime.now(UTC).isoformat(),
+            })
+        )
 
     return discovered

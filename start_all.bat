@@ -64,6 +64,11 @@ if not exist "%PROHORI_ROOT%\web\node_modules\vite" (
     call npm --prefix "%PROHORI_ROOT%\web" install
 )
 
+:: 6. Free Prohori ports if stale python/node processes from an earlier run remain open
+echo [*] Ensuring ports 3000, 8000, 8081, 8082, 8083 are clear...
+powershell -NoProfile -Command "$ports=3000,8000,8081,8082,8083; Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $ports -contains $_.LocalPort } | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { $p = Get-Process -Id $_ -ErrorAction SilentlyContinue; if ($p -and ($p.Name -match 'python|node')) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue } }" >nul 2>&1
+ping 127.0.0.1 -n 2 >nul
+
 echo.
 echo ======================================================================
 echo Launching Prohori AI microservices in dedicated terminal windows...
@@ -84,6 +89,10 @@ start "Prohori [4/5] - Asset Discovery Sensor (Port 8083)" cmd /k "cd /d "%PROHO
 :: Launch 5: React Operator Console [Port 3000]
 start "Prohori [5/5] - React Web Console (Port 3000)" cmd /k "cd /d "%PROHORI_ROOT%" && call npm --prefix web run dev"
 
+:: 7. Wait until Core API & Web Console respond before opening the browser
+echo [*] Waiting for API (port 8000) and Web Console (port 3000) to become ready...
+powershell -NoProfile -Command "$deadline=(Get-Date).AddSeconds(25); $apiOk=$false; $webOk=$false; while((Get-Date) -lt $deadline){ try{ if(-not $apiOk -and (Invoke-WebRequest -Uri 'http://127.0.0.1:8000/healthz' -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200){ $apiOk=$true } } catch{}; try{ if(-not $webOk -and (Invoke-WebRequest -Uri 'http://127.0.0.1:3000/' -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200){ $webOk=$true } } catch{}; if($apiOk -and $webOk){ break }; Start-Sleep -Milliseconds 400 }; if($apiOk -and $webOk){ Write-Host '[+] API and Web Console are READY.' -ForegroundColor Green } else { Write-Host '[!] Services are still warming up; refresh browser in a few seconds if needed.' -ForegroundColor Yellow }"
+
 echo.
 echo ======================================================================
 echo [SUCCESS] All 5 Prohori AI services are running!
@@ -97,5 +106,4 @@ echo   - Asset Discovery Sensor:  http://localhost:8083
 echo ======================================================================
 echo.
 echo Opening Web Console in browser...
-ping 127.0.0.1 -n 4 >nul
-start http://localhost:3000
+start "" http://localhost:3000

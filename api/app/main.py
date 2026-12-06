@@ -182,6 +182,8 @@ async def lifespan(app: FastAPI):
     async def background_lan_monitor():
         try:
             await asyncio.sleep(1)
+            async with AsyncSessionLocal() as session:
+                await _refresh_device_security_intel(session)
             await ws_manager.scan_and_refresh_lan(broadcast_after=False)
         except Exception as e:
             logger.debug(f"Initial LAN discovery scan error: {e}")
@@ -190,6 +192,8 @@ async def lifespan(app: FastAPI):
         while True:
             try:
                 await asyncio.sleep(25)
+                async with AsyncSessionLocal() as session:
+                    await _refresh_device_security_intel(session)
                 await ws_manager.scan_and_refresh_lan(broadcast_after=True)
                 cycle += 1
                 if cycle % 10 == 0:
@@ -273,9 +277,14 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 
 # CORS configuration (never pair wildcard '*' origins with allow_credentials=True)
 _allow_creds = "*" not in settings.CORS_ORIGINS
+_local_lan_origin_regex = (
+    r"^https?://(localhost|127\.0\.0\.1|192\.168\.\d{1,3}\.\d{1,3}|"
+    r"10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(:\d+)?$"
+)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
+    allow_origin_regex=_local_lan_origin_regex,
     allow_credentials=_allow_creds,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -761,14 +770,96 @@ async def reset_demo(
     return {"status": "ok", "message": "Demo state reset to clean slate"}
 
 
+_SEV_SCORE = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}
+
+
+async def _refresh_device_security_intel(db: AsyncSession) -> None:
+    """Correlate DB alerts, active incidents, and denylist records with discovered LAN IPs."""
+    intel_map: dict[str, dict[str, Any]] = {}
+
+    def _slot(raw_ip: str) -> dict[str, Any] | None:
+        cleaned = str(raw_ip or "").strip()
+        if not cleaned:
+            return None
+        norm_ip, _ = ws_manager.normalize_client_ip(cleaned)
+        return intel_map.setdefault(
+            norm_ip,
+            {
+                "correlated_alerts_count": 0,
+                "alerts_as_source": 0,
+                "alerts_as_target": 0,
+                "highest_alert_severity": "",
+                "active_incident_id": None,
+                "is_blocked": False,
+                "event_cves": [],
+            },
+        )
+
+    try:
+        ev_rows = (
+            await db.execute(select(EventRecord).order_by(desc(EventRecord.ts)).limit(250))
+        ).scalars().all()
+        for ev in ev_rows:
+            details = ev.details if isinstance(ev.details, dict) else {}
+            src_ip = str(details.get("source_ip") or "").strip()
+            tgt_ip = str(details.get("target_ip") or details.get("target_host") or details.get("host") or "").strip()
+            ev_sev = str(ev.severity or "info").lower()
+
+            for ip_val, is_target in ((src_ip, ev.source == "scanner"), (tgt_ip, True)):
+                if not ip_val:
+                    continue
+                entry = _slot(ip_val)
+                if entry is None:
+                    continue
+                entry["correlated_alerts_count"] += 1
+                if is_target:
+                    entry["alerts_as_target"] += 1
+                else:
+                    entry["alerts_as_source"] += 1
+                cur_sev = entry["highest_alert_severity"]
+                if _SEV_SCORE.get(ev_sev, 0) > _SEV_SCORE.get(cur_sev, -1):
+                    entry["highest_alert_severity"] = ev_sev
+                cve_id = details.get("cve_id")
+                if cve_id and not any(c.get("cve_id") == cve_id for c in entry["event_cves"]):
+                    entry["event_cves"].append({
+                        "cve_id": str(cve_id),
+                        "name": str(details.get("cve_name") or cve_id),
+                        "severity": ev_sev,
+                        "cvss": details.get("cvss"),
+                        "port": details.get("port") or details.get("target_port"),
+                        "mitigation": str(details.get("mitigation") or ""),
+                    })
+
+        inc_rows = (
+            await db.execute(select(IncidentRecord).where(IncidentRecord.status == "ACTIVE"))
+        ).scalars().all()
+        for inc in inc_rows:
+            entry = _slot(inc.source_ip)
+            if entry is not None and entry["active_incident_id"] is None:
+                entry["active_incident_id"] = inc.incident_id
+
+        blk_rows = (
+            await db.execute(select(BlockedIPRecord).where(BlockedIPRecord.active.is_(True)))
+        ).scalars().all()
+        for blk in blk_rows:
+            entry = _slot(blk.ip)
+            if entry is not None:
+                entry["is_blocked"] = True
+    except Exception as exc:
+        logger.debug(f"Could not correlate DB telemetry with devices: {exc}")
+
+    ws_manager.set_db_ip_intel(intel_map)
+
+
 @app.get(
     "/devices",
     response_model=ConnectedDeviceListResponse,
     tags=["Connected Devices"],
     summary="List all currently and recently connected devices and LAN assets"
 )
-async def list_connected_devices():
-    """Returns unified inventory of active console sessions and discovered LAN assets."""
+async def list_connected_devices(db: AsyncSession = Depends(get_db)):
+    """Returns unified inventory of active console sessions and discovered LAN assets with risk assessment."""
+    await _refresh_device_security_intel(db)
     return ws_manager.get_network_summary()
 
 
@@ -779,9 +870,11 @@ async def list_connected_devices():
     summary="Trigger an immediate on-demand LAN sweep and device refresh"
 )
 async def trigger_lan_scan(
+    db: AsyncSession = Depends(get_db),
     _: None = Depends(verify_api_key),
 ):
-    """Performs an immediate subnet sweep + ARP table refresh and broadcasts updates."""
+    """Performs an immediate subnet sweep, port/CVE posture probe, DB correlation, and broadcasts updates."""
+    await _refresh_device_security_intel(db)
     await ws_manager.scan_and_refresh_lan(broadcast_after=True)
     return ws_manager.get_network_summary()
 

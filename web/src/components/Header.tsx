@@ -31,6 +31,7 @@ interface HeaderProps {
   activeProvider?: string;
   apiBase?: string;
   connectedDevicesCount?: number;
+  atRiskDevicesCount?: number;
   onOpenConnectedDevices?: () => void;
 }
 
@@ -48,6 +49,7 @@ export const Header: React.FC<HeaderProps> = ({
   activeProvider = "deterministic-offline-rag",
   apiBase = "http://localhost:8000",
   connectedDevicesCount = 1,
+  atRiskDevicesCount = 0,
   onOpenConnectedDevices
 }) => {
   const [isRunningDemo, setIsRunningDemo] = useState<boolean>(false);
@@ -171,17 +173,36 @@ export const Header: React.FC<HeaderProps> = ({
               padding: "3px 10px",
               borderRadius: "4px",
               background: "var(--cream-alpha-15)",
-              border: "1px solid var(--cream-alpha-30)",
+              border: `1px solid ${atRiskDevicesCount > 0 ? "var(--coral)" : "var(--cream-alpha-30)"}`,
               cursor: "pointer",
               letterSpacing: "0.02em"
             }}
-            title={isBn ? "সংযুক্ত ডিভাইসসমূহ পর্যালোচনা করুন" : "View connected LAN / Wi-Fi devices"}
-            aria-label={isBn ? `${connectedDevicesCount}টি ডিভাইস সংযুক্ত` : `${connectedDevicesCount} Connected Devices`}
+            title={isBn ? "সংযুক্ত ডিভাইসসমূহ ও নিরাপত্তা ঝুঁকি দেখুন" : "View connected LAN devices & risk posture"}
+            aria-label={
+              isBn
+                ? `${connectedDevicesCount}টি ডিভাইস, ${atRiskDevicesCount}টি ঝুঁকিপূর্ণ`
+                : `${connectedDevicesCount} Devices, ${atRiskDevicesCount} At Risk`
+            }
           >
-            <Wifi size={13} color="var(--cream)" />
+            <Wifi size={13} color={atRiskDevicesCount > 0 ? "var(--coral)" : "var(--cream)"} />
             <span>
               {connectedDevicesCount} {isBn ? "ডিভাইস" : connectedDevicesCount === 1 ? "Device" : "Devices"}
             </span>
+            {atRiskDevicesCount > 0 && (
+              <span
+                className="font-mono font-tabular"
+                style={{
+                  fontSize: "10.5px",
+                  fontWeight: 800,
+                  padding: "1px 5px",
+                  borderRadius: "3px",
+                  background: "var(--coral)",
+                  color: "var(--navy)"
+                }}
+              >
+                {atRiskDevicesCount} {isBn ? "ঝুঁকি" : "Risk"}
+              </span>
+            )}
           </button>
         )}
       </div>
@@ -561,7 +582,12 @@ export const Header: React.FC<HeaderProps> = ({
                   {isBn ? "সংযুক্ত ডিভাইসসমূহ" : "Connected Devices"}
                 </span>
                 <span style={{ fontSize: "11px", color: "var(--cream-alpha-75)" }}>
-                  {connectedDevicesCount} {isBn ? "টি ডিভাইস অনলাইন" : connectedDevicesCount === 1 ? "device online" : "devices online"}
+                  {connectedDevicesCount} {isBn ? "টি ডিভাইস" : connectedDevicesCount === 1 ? "device" : "devices"}
+                  {atRiskDevicesCount > 0
+                    ? isBn
+                      ? ` • ${atRiskDevicesCount}টি ঝুঁকিপূর্ণ`
+                      : ` • ${atRiskDevicesCount} need attention`
+                    : ""}
                 </span>
               </div>
             </button>

@@ -139,11 +139,12 @@ def main() -> None:
 
     surviving_features = list(pipeline[:-1].get_feature_names_out(feature_cols))
     importances = pipeline.named_steps["clf"].feature_importances_
-    top_features = sorted(
-        [{"sensor": str(s), "importance": round(float(v), 5)} for s, v in zip(surviving_features, importances)],
-        key=lambda x: x["importance"],
+    ranked_features = sorted(
+        ((str(s), round(float(v), 5)) for s, v in zip(surviving_features, importances)),
+        key=lambda item: item[1],
         reverse=True,
     )[:15]
+    top_features = [{"sensor": s, "importance": imp} for s, imp in ranked_features]
 
     train_medians = {
         str(col): (None if math.isnan(val := float(X_train[col].median())) else round(val, 4))
@@ -170,8 +171,8 @@ def main() -> None:
         }
         missing_count = int(row.isna().sum())
         top_sensor_snapshot = {
-            f["sensor"]: raw_values[f["sensor"]]
-            for f in top_features[:8]
+            s: raw_values[s]
+            for s, _ in ranked_features[:8]
         }
         demo_trucks.append({
             "truck_id": f"TRK-{row_idx:05d}",

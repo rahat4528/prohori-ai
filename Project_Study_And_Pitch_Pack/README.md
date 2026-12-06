@@ -6,6 +6,8 @@ This self-contained folder organizes complete beginner-friendly learning PDFs, c
 
 ## Folder Structure
 
+- **[FINAL_VERIFICATION_REPORT.pdf](file:///C:/diu/Project_Study_And_Pitch_Pack/FINAL_VERIFICATION_REPORT.pdf)** / **[.md](file:///C:/diu/Project_Study_And_Pitch_Pack/FINAL_VERIFICATION_REPORT.md)** — Latest Dec 7 verification report (`63/63` pytest, `0` mypy across 87 files, `0` CVEs, live `15/15` E2E, `21/21` REST endpoints, `10/10` UI QA, and Scania `13,190` test cost parity).
+
 ### 1. [01_Scania_APS_Failure_Prediction/](file:///C:/diu/Project_Study_And_Pitch_Pack/01_Scania_APS_Failure_Prediction/)
 Machine learning decision-support pipeline + live triage web prototype for truck Air Pressure System (APS) predictive maintenance (`scania-aps-prediction` branch).
 - **[HACKATHON_10MIN_JUDGE_PLAYBOOK.pdf](file:///C:/diu/Project_Study_And_Pitch_Pack/01_Scania_APS_Failure_Prediction/HACKATHON_10MIN_JUDGE_PLAYBOOK.pdf)** / **[.md](file:///C:/diu/Project_Study_And_Pitch_Pack/01_Scania_APS_Failure_Prediction/HACKATHON_10MIN_JUDGE_PLAYBOOK.md)** — Complete 7-criteria judge defense guide: `6:30` presentation + live demo script, `3:30` tough Q&A, `100 -> 10,000` fleet scaling & cost estimates, SQLite schema, and uniqueness.

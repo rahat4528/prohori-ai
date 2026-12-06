@@ -215,7 +215,7 @@ class TriageService:
                     ),
                 )
                 results.append({
-                    "log_id": int(cur.lastrowid),
+                    "log_id": int(cur.lastrowid or 0),
                     "batch_id": batch_id,
                     "truck_id": truck_ids[idx],
                     "failure_prob": round(prob, 4),

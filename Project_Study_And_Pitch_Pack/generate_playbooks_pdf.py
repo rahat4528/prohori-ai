@@ -272,7 +272,7 @@ def render_pdf(md_path: Path, pdf_path: Path, accent_hex: str, badge: str) -> No
 
 
 def main() -> None:
-    """Export both 10-minute judging playbooks to crisp PDFs."""
+    """Export both 10-minute judging playbooks and the final verification report to crisp PDFs."""
     render_pdf(
         PACK_DIR / "01_Scania_APS_Failure_Prediction" / "HACKATHON_10MIN_JUDGE_PLAYBOOK.md",
         PACK_DIR / "01_Scania_APS_Failure_Prediction" / "HACKATHON_10MIN_JUDGE_PLAYBOOK.pdf",
@@ -284,6 +284,12 @@ def main() -> None:
         PACK_DIR / "02_Prohori_AI_Platform" / "HACKATHON_10MIN_JUDGE_PLAYBOOK.pdf",
         accent_hex="#ff6258",
         badge="10-MINUTE HACKATHON RUBRIC & DEFENSE PLAYBOOK · PROHORI AI",
+    )
+    render_pdf(
+        PACK_DIR / "FINAL_VERIFICATION_REPORT.md",
+        PACK_DIR / "FINAL_VERIFICATION_REPORT.pdf",
+        accent_hex="#0f766e",
+        badge="INDEPENDENT FINAL VERIFICATION AUDIT · DECEMBER 7, 2026",
     )
 
 

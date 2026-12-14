@@ -297,6 +297,22 @@ export const AlertList: React.FC<AlertListProps> = ({
                   </span>
 
                   <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                    {ev.isDemoSample && (
+                      <span
+                        className="font-mono"
+                        style={{
+                          padding: "1px 6px",
+                          borderRadius: "4px",
+                          fontSize: "10.5px",
+                          fontWeight: 800,
+                          background: "var(--coral-alpha-20)",
+                          color: "var(--navy)",
+                          border: "1px solid var(--coral)"
+                        }}
+                      >
+                        DEMO SAMPLE
+                      </span>
+                    )}
                     {occurrenceCount > 1 && (
                       <span
                         className="font-mono font-tabular"

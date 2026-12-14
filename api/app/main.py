@@ -13,11 +13,12 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import (
     Depends,
     FastAPI,
+    Header,
     HTTPException,
     Query,
     WebSocket,
@@ -39,12 +40,18 @@ if str(root_dir) not in sys.path:
 from analyst.agents.advisor import response_advisor
 from analyst.agents.triage import TriageAgent, triage_agent
 from analyst.providers.offline import DeterministicOfflineProvider
-from analyst.redaction import redact_data
+from analyst.redaction import redact_data, redact_string
 from knowledge.retriever import kb_retriever
 from sensors.ip_utils import extract_client_ip, is_trusted_https_request
 
 from .audit import record_audit_entry
-from .auth import get_configured_api_key, verify_api_key, verify_ws_api_key
+from .auth import (
+    ensure_auth_configured,
+    get_configured_api_key,
+    is_demo_mode,
+    verify_api_key,
+    verify_ws_api_key,
+)
 from .config import settings
 from .connection_mgr import ws_manager
 from .database import AsyncSessionLocal, check_db_health, get_db, init_db
@@ -59,6 +66,7 @@ from .models import (
     EventSource,
 )
 from .routes.analyst import router as analyst_router
+from .routes.auth import router as auth_router
 from .routes.docs import router as docs_router
 from .routes.sovereignty import router as sovereignty_router
 
@@ -77,6 +85,8 @@ logger = logging.getLogger("prohori.api")
 _background_tasks: set[asyncio.Task[Any]] = set()
 # Dedup index: fingerprint -> (event_uuid, last_seen_monotonic)
 _recent_fingerprints: dict[str, tuple[UUID, float]] = {}
+# Optional explicit Idempotency-Key cache: key -> (event_uuid, created_monotonic)
+_recent_idempotency_keys: dict[str, tuple[UUID, float]] = {}
 _FP_LOCKS: list[asyncio.Lock] = [asyncio.Lock() for _ in range(64)]
 
 
@@ -156,23 +166,20 @@ async def _prune_excess_events() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    """Application lifespan manager to initialize DB and persisted defenses on startup."""
+    """Application lifespan manager to enforce fail-closed auth, initialize DB, and restore defenses."""
     logger.info("Initializing Prohori Event API...")
+    ensure_auth_configured("Event API")
     configured_key = get_configured_api_key()
-    if not configured_key:
+    if not configured_key and is_demo_mode():
         logger.warning("=" * 72)
-        logger.warning("WARNING: PROHORI_API_KEY is not set.")
+        logger.warning("EXPLICIT DEMO_MODE=true ACTIVE WITHOUT PROHORI_API_KEY.")
         logger.warning(
-            "Protected API write, control, and WebSocket endpoints "
-            "(POST /events, /demo/reset, /devices/*, /analyst/triage/*, "
-            "PATCH /analyst/incidents/*/status, POST /audit/approve, "
-            "DELETE /ratelimiter/denylist/*, POST /sovereignty/toggle, WS /stream)"
+            "Telemetry and control routes allow unauthenticated local demo access. "
+            "Do not expose DEMO_MODE=true on untrusted networks."
         )
-        logger.warning("are running in UNPROTECTED DEMO MODE.")
-        logger.warning("To enable API authentication, set PROHORI_API_KEY in your environment.")
         logger.warning("=" * 72)
-    else:
-        logger.info("PROHORI_API_KEY is configured. Write endpoints protected via X-API-Key.")
+    elif configured_key:
+        logger.info("Fail-closed authentication active via X-API-Key and signed HttpOnly session cookie.")
     try:
         await init_db()
         await _restore_persisted_denylist()
@@ -275,8 +282,11 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
         }
     )
 
-# CORS configuration (never pair wildcard '*' origins with allow_credentials=True)
+# CORS configuration (strictly pinned to configured CORS_ORIGINS; LAN regex only if explicitly enabled)
+import os as _os
+
 _allow_creds = "*" not in settings.CORS_ORIGINS
+_allow_lan_cors = _os.getenv("ALLOW_LAN_CORS", "false").strip().lower() in ("1", "true", "yes")
 _local_lan_origin_regex = (
     r"^https?://(localhost|127\.0\.0\.1|192\.168\.\d{1,3}\.\d{1,3}|"
     r"10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(:\d+)?$"
@@ -284,7 +294,7 @@ _local_lan_origin_regex = (
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
-    allow_origin_regex=_local_lan_origin_regex,
+    allow_origin_regex=_local_lan_origin_regex if _allow_lan_cors else None,
     allow_credentials=_allow_creds,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -375,7 +385,8 @@ if HAS_RATE_LIMITER:
 
 
 
-# Include Analyst, Sovereignty & Docs Routes
+# Include Auth, Analyst, Sovereignty & Docs Routes
+app.include_router(auth_router)
 app.include_router(analyst_router)
 app.include_router(sovereignty_router)
 app.include_router(docs_router)
@@ -416,7 +427,10 @@ async def healthz():
 
 
 @app.get("/knowledge/{doc_id}", tags=["Knowledge Base Grounding"])
-async def get_root_knowledge_doc(doc_id: str):
+async def get_root_knowledge_doc(
+    doc_id: str,
+    _: str = Depends(verify_api_key),
+):
     """Retrieve full grounding document by technique or vulnerability ID (e.g. T1110.001, CVE-2023-38606)."""
     doc = kb_retriever.get_document_by_id(doc_id)
     if not doc:
@@ -497,34 +511,38 @@ async def upgrade_event_with_llm(event_id: UUID | str, raw_event_dict: dict[str,
 async def ingest_event(
     event_in: EventCreate,
     db: AsyncSession = Depends(get_db),
-    _: None = Depends(verify_api_key),
+    _: str = Depends(verify_api_key),
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
 ):
-    """Ingest a security event from a sensor, execute autonomous AI triage with RAG,
-
-    deduplicate identical alert bursts atomically, persist to DB, and broadcast via WebSocket.
+    """Ingest a security event from a sensor, run server-side triage & redaction,
+    deduplicate rapid bursts atomically, persist to DB, and broadcast via WebSocket.
     """
-    # Idempotency check if caller supplies explicit duplicate UUID
-    existing_by_id = await db.get(EventRecord, event_in.id)
-    if existing_by_id:
-        return Event(
-            id=existing_by_id.id,
-            ts=existing_by_id.ts,
-            source=EventSource(existing_by_id.source),
-            severity=EventSeverity(existing_by_id.severity),
-            type=existing_by_id.type,
-            details=existing_by_id.details or {},
-            analyst=existing_by_id.analyst,
-        )
+    clean_idem = idempotency_key.strip()[:128] if idempotency_key and idempotency_key.strip() else None
+    if clean_idem:
+        cached_idem = _recent_idempotency_keys.get(clean_idem)
+        if cached_idem:
+            existing_idem = await db.get(EventRecord, cached_idem[0])
+            if existing_idem:
+                return Event(
+                    id=existing_idem.id,
+                    ts=existing_idem.ts,
+                    source=EventSource(existing_idem.source),
+                    severity=EventSeverity(existing_idem.severity),
+                    type=existing_idem.type,
+                    details=existing_idem.details or {},
+                    analyst=existing_idem.analyst,
+                )
 
-    analyst_payload = event_in.analyst
+    analyst_payload: dict[str, Any] | None = None
     severity_val = event_in.severity.value
     should_async_upgrade = False
     raw_event_dict = None
 
-    # Mandatory PII & credential scrubbing before storage or AI model ingestion
+    # Mandatory PII & credential scrubbing on both type and details before storage or AI ingestion
+    scrubbed_type = redact_string(event_in.type)[:100]
     scrubbed_details = redact_data(event_in.details or {})
     fingerprint = _compute_event_fingerprint(
-        event_in.source.value, event_in.type, scrubbed_details
+        event_in.source.value, scrubbed_type, scrubbed_details
     )
     scrubbed_details["fingerprint"] = fingerprint
     scrubbed_details.setdefault("occurrence_count", 1)
@@ -534,7 +552,7 @@ async def ingest_event(
     dedup_window = settings.ALERT_DEDUP_WINDOW_SEC
     fp_lock = _FP_LOCKS[int(fingerprint, 16) % len(_FP_LOCKS)]
     async with fp_lock:
-        if dedup_window > 0 and analyst_payload is None:
+        if dedup_window > 0:
             now_mono = time.monotonic()
             cached = _recent_fingerprints.get(fingerprint)
             if cached and (now_mono - cached[1]) <= dedup_window:
@@ -548,6 +566,8 @@ async def ingest_event(
                     await db.commit()
                     await db.refresh(prev_record)
                     _recent_fingerprints[fingerprint] = (prev_record.id, now_mono)
+                    if clean_idem:
+                        _recent_idempotency_keys[clean_idem] = (prev_record.id, now_mono)
                     dedup_out = Event(
                         id=prev_record.id,
                         ts=prev_record.ts,
@@ -565,39 +585,38 @@ async def ingest_event(
                 else:
                     _recent_fingerprints.pop(fingerprint, None)
 
-        # Auto-run AI SOC Analyst triage on ingest if not already enriched
-        if analyst_payload is None and event_in.source != EventSource.ANALYST:
-            raw_event_dict = {
-                "source": event_in.source.value,
-                "severity": event_in.severity.value,
-                "type": event_in.type,
-                "details": scrubbed_details
-            }
-            is_neural_llm = not isinstance(triage_agent.provider, DeterministicOfflineProvider)
+        # Always run server-side AI SOC Analyst triage (never trust caller-supplied analyst payloads)
+        raw_event_dict = {
+            "source": event_in.source.value,
+            "severity": event_in.severity.value,
+            "type": scrubbed_type,
+            "details": scrubbed_details
+        }
+        is_neural_llm = not isinstance(triage_agent.provider, DeterministicOfflineProvider)
 
-            try:
-                # Immediate fast triage with deterministic RAG engine
-                active_fast_agent = deterministic_triage_agent if is_neural_llm else triage_agent
-                triage_result = await active_fast_agent.triage_event(raw_event_dict)
-                recommendations = response_advisor.recommend_actions(raw_event_dict)
-                triage_result["recommendations"] = recommendations
-                analyst_payload = triage_result
+        try:
+            active_fast_agent = deterministic_triage_agent if is_neural_llm else triage_agent
+            triage_result = await active_fast_agent.triage_event(raw_event_dict)
+            recommendations = response_advisor.recommend_actions(raw_event_dict)
+            triage_result["recommendations"] = recommendations
+            analyst_payload = triage_result
 
-                # Reconcile severity if analyst upgraded it
-                if triage_result.get("severity"):
-                    severity_val = triage_result["severity"]
+            # Reconcile severity if analyst upgraded it
+            if triage_result.get("severity"):
+                severity_val = triage_result["severity"]
 
-                if is_neural_llm:
-                    should_async_upgrade = True
-            except Exception as e:
-                logger.warning(f"Fast triage on ingest skipped due to error: {e}")
+            if is_neural_llm:
+                should_async_upgrade = True
+        except Exception as e:
+            logger.warning(f"Fast triage on ingest skipped due to error: {e}")
 
+        server_event_id = uuid4()
         record = EventRecord(
-            id=event_in.id,
+            id=server_event_id,
             ts=event_in.ts,
             source=event_in.source.value,
             severity=severity_val,
-            type=event_in.type,
+            type=scrubbed_type,
             details=event_in.details,
             analyst=analyst_payload
         )
@@ -636,6 +655,10 @@ async def ingest_event(
             if len(_recent_fingerprints) > 2000:
                 _recent_fingerprints.clear()
         _recent_fingerprints[fingerprint] = (record.id, time.monotonic())
+        if clean_idem:
+            if len(_recent_idempotency_keys) > 2000:
+                _recent_idempotency_keys.clear()
+            _recent_idempotency_keys[clean_idem] = (record.id, time.monotonic())
 
     event_out = Event(
         id=record.id,
@@ -674,7 +697,8 @@ async def list_events(
     end_time: datetime | None = Query(None, description="Filter events ts <= end_time (ISO 8601)"),
     limit: int = Query(50, ge=1, le=500, description="Page limit"),
     offset: int = Query(0, ge=0, description="Page offset"),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key),
 ):
     """Query and filter paginated events from Postgres."""
     # Build query
@@ -729,7 +753,8 @@ async def list_events(
 )
 async def get_event(
     event_id: UUID,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key),
 ):
     """Fetch event details by ID."""
     stmt = select(EventRecord).where(EventRecord.id == event_id)
@@ -857,7 +882,10 @@ async def _refresh_device_security_intel(db: AsyncSession) -> None:
     tags=["Connected Devices"],
     summary="List all currently and recently connected devices and LAN assets"
 )
-async def list_connected_devices(db: AsyncSession = Depends(get_db)):
+async def list_connected_devices(
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key),
+):
     """Returns unified inventory of active console sessions and discovered LAN assets with risk assessment."""
     await _refresh_device_security_intel(db)
     return ws_manager.get_network_summary()

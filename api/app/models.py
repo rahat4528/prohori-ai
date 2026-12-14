@@ -3,12 +3,41 @@ Shared Event Schema for Prohori AI
 Single source of truth imported by all sensors, API endpoints, and agents.
 """
 
-from datetime import UTC, datetime
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
 from enum import Enum
 from typing import Any
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+MAX_DETAILS_JSON_BYTES = 65_536
+MAX_DETAILS_DEPTH = 6
+MAX_DETAILS_KEYS = 64
+MAX_DETAIL_STR_LEN = 4096
+MAX_CLIENT_TS_SKEW_SECONDS = 300
+
+
+def _validate_json_structure(value: Any, depth: int = 0) -> None:
+    if depth > MAX_DETAILS_DEPTH:
+        raise ValueError(f"Event details exceed maximum nesting depth ({MAX_DETAILS_DEPTH}).")
+    if isinstance(value, dict):
+        if len(value) > MAX_DETAILS_KEYS:
+            raise ValueError(f"Event details object exceeds maximum key count ({MAX_DETAILS_KEYS}).")
+        for k, v in value.items():
+            if len(str(k)) > 128:
+                raise ValueError("Event details key name exceeds 128 characters.")
+            _validate_json_structure(v, depth + 1)
+    elif isinstance(value, list):
+        if len(value) > 100:
+            raise ValueError("Event details array exceeds maximum length (100).")
+        for item in value:
+            _validate_json_structure(item, depth + 1)
+    elif isinstance(value, str):
+        if len(value) > MAX_DETAIL_STR_LEN:
+            raise ValueError(f"Event details string value exceeds {MAX_DETAIL_STR_LEN} characters.")
 
 
 class EventSource(str, Enum):
@@ -27,34 +56,72 @@ class EventSeverity(str, Enum):
 
 
 class EventCreate(BaseModel):
-    """Payload accepted when creating/ingesting an event."""
-    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+    """Payload accepted when creating/ingesting an event (forbids caller analyst overrides)."""
 
-    id: UUID = Field(default_factory=uuid4, description="Unique UUID for this event")
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True, extra="forbid")
+
     ts: datetime = Field(
         default_factory=lambda: datetime.now(UTC),
-        description="Event timestamp in UTC (ISO 8601)"
+        description="Event timestamp in UTC (validated within +/-300s of server clock)",
+    )
+    source: EventSource = Field(..., description="Sensor or subsystem generating the event")
+    severity: EventSeverity = Field(..., description="Initial severity assessment")
+    type: str = Field(..., min_length=1, max_length=100, description="Specific event classification")
+    details: dict[str, Any] = Field(default_factory=dict, description="Raw metadata and context payload (<= 64 KB)")
+
+    @field_validator("ts", mode="after")
+    @classmethod
+    def ensure_utc_and_skew_bounded(cls, value: datetime) -> datetime:
+        """Guarantee UTC tzinfo and reject stale/future backdated timestamps outside +/- 5 min."""
+        utc_val = value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+        now = datetime.now(UTC)
+        max_delta = timedelta(seconds=MAX_CLIENT_TS_SKEW_SECONDS)
+        if abs(now - utc_val) > max_delta:
+            raise ValueError(
+                f"Client timestamp outside allowed +/-{MAX_CLIENT_TS_SKEW_SECONDS}s server clock window."
+            )
+        return utc_val
+
+    @field_validator("type", mode="after")
+    @classmethod
+    def sanitize_type(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Event type cannot be empty or whitespace.")
+        return cleaned
+
+    @field_validator("details", mode="after")
+    @classmethod
+    def validate_details_limits(cls, value: dict[str, Any]) -> dict[str, Any]:
+        _validate_json_structure(value)
+        encoded = json.dumps(value, default=str).encode("utf-8")
+        if len(encoded) > MAX_DETAILS_JSON_BYTES:
+            raise ValueError(f"Event details payload exceeds {MAX_DETAILS_JSON_BYTES} bytes limit.")
+        return value
+
+
+class Event(BaseModel):
+    """Full persisted event model returned by API with server-assigned identity and triage enrichment."""
+
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
+
+    id: UUID = Field(default_factory=uuid4, description="Server-assigned UUID for this event")
+    ts: datetime = Field(..., description="Event timestamp in UTC (ISO 8601)")
+    source: EventSource = Field(..., description="Sensor or subsystem generating the event")
+    severity: EventSeverity = Field(..., description="Reconciled severity assessment")
+    type: str = Field(..., min_length=1, max_length=100, description="Specific event classification")
+    details: dict[str, Any] = Field(default_factory=dict, description="Redacted metadata and context payload")
+    analyst: dict[str, Any] | None = Field(
+        default=None,
+        description="Server-generated AI analyst triage enrichment, citations, and recommendations",
     )
 
     @field_validator("ts", mode="after")
     @classmethod
     def ensure_utc_ts(cls, value: datetime) -> datetime:
-        """Guarantee UTC tzinfo when reading naive timestamps from SQLite."""
         if value.tzinfo is None:
             return value.replace(tzinfo=UTC)
         return value.astimezone(UTC)
-    source: EventSource = Field(..., description="Sensor or subsystem generating the event")
-    severity: EventSeverity = Field(..., description="Initial severity assessment")
-    type: str = Field(..., min_length=1, max_length=100, description="Specific event classification")
-    details: dict[str, Any] = Field(default_factory=dict, description="Raw metadata and context payload (JSONB)")
-    analyst: dict[str, Any] | None = Field(
-        default=None,
-        description="Analyst enrichment, triage summary, citations, or recommendations (JSONB)"
-    )
-
-
-class Event(EventCreate):
-    """Full persisted event model with identity and timestamp guaranteed."""
 
 
 class EventFilter(BaseModel):
@@ -78,9 +145,9 @@ class EventListResponse(BaseModel):
 
 class DeviceRegisterRequest(BaseModel):
     """Client device registration request."""
-    device_id: str = Field(..., description="Unique persistent client device identifier")
-    device_name: str | None = Field(default=None, description="Human readable device name/platform")
-    user_agent: str | None = Field(default=None, description="Client User-Agent string")
+    device_id: str = Field(..., min_length=1, max_length=120, description="Unique persistent client device identifier")
+    device_name: str | None = Field(default=None, max_length=160, description="Human readable device name/platform")
+    user_agent: str | None = Field(default=None, max_length=512, description="Client User-Agent string")
 
 
 class ConnectedDevice(BaseModel):
@@ -118,15 +185,13 @@ class ConnectedDevice(BaseModel):
 
 
 class ConnectedDeviceListResponse(BaseModel):
-    """List of connected client devices and discovered LAN endpoints."""
+    """Unified response listing connected sessions and discovered LAN endpoints."""
     devices: list[ConnectedDevice]
     total_connected_consoles: int
     total_lan_devices: int
     total_registered: int
     risk_summary: dict[str, int] = Field(default_factory=dict)
-    local_ip: str
+    local_ip: str = "127.0.0.1"
     default_gateway: str | None = None
-    subnet: str
+    subnet: str = "192.168.1.0/24"
     timestamp: str
-
-

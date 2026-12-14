@@ -222,13 +222,10 @@ export const SelectedAlertPanel: React.FC<SelectedAlertPanelProps> = ({
     setAskCitations([]);
 
     try {
-      const apiKey = import.meta.env.VITE_PROHORI_API_KEY || "";
-      const reqHeaders: Record<string, string> = apiKey
-        ? { "Content-Type": "application/json", "X-API-Key": apiKey }
-        : { "Content-Type": "application/json" };
       const response = await fetch(`${apiBase}/analyst/ask`, {
         method: "POST",
-        headers: reqHeaders,
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           query: text,
           event_context: {
@@ -388,6 +385,22 @@ export const SelectedAlertPanel: React.FC<SelectedAlertPanelProps> = ({
                 size={12}
               />
             </span>
+            {event.isDemoSample && (
+              <span
+                className="font-mono"
+                style={{
+                  fontSize: "11.5px",
+                  fontWeight: 800,
+                  padding: "4px 8px",
+                  borderRadius: "6px",
+                  background: "var(--coral-alpha-20)",
+                  color: "var(--navy)",
+                  border: "1.5px solid var(--coral)"
+                }}
+              >
+                {isBn ? "ডেমো নমুনা" : "DEMO SAMPLE"}
+              </span>
+            )}
 
             {formattedTime && (
               <span className="font-mono font-tabular" style={{ fontSize: "12px", color: "var(--navy-alpha-75)", fontWeight: 700, marginLeft: "4px" }}>

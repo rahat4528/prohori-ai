@@ -28,6 +28,12 @@ _background_tasks: set[asyncio.Task[Any]] = set()
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
+    configured = (os.getenv("PROHORI_API_KEY") or "").strip()
+    demo_mode = os.getenv("DEMO_MODE", "false").strip().lower() in ("1", "true", "yes")
+    if not configured and not demo_mode:
+        raise RuntimeError(
+            "SECURITY FAILURE (Discovery Sensor): PROHORI_API_KEY must be set unless DEMO_MODE=true."
+        )
     yield
     pending = list(_background_tasks)
     for task in pending:
@@ -49,10 +55,16 @@ EVENT_API_URL = os.getenv("EVENT_API_URL", "http://localhost:8000")
 async def verify_discovery_api_key(
     x_api_key: str | None = Header(default=None, alias="X-API-Key")
 ) -> None:
-    """Opt-in X-API-Key check matching core Event API when PROHORI_API_KEY is set."""
+    """Fail-closed X-API-Key check matching core Event API (requires DEMO_MODE=true when key unset)."""
     configured = (os.getenv("PROHORI_API_KEY") or "").strip()
     if not configured:
-        return
+        if os.getenv("DEMO_MODE", "false").strip().lower() in ("1", "true", "yes"):
+            return
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required: PROHORI_API_KEY is not configured.",
+            headers={"WWW-Authenticate": "ApiKey"},
+        )
     if not x_api_key or not secrets.compare_digest(x_api_key, configured):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -162,7 +174,7 @@ async def execute_scan(
 
 
 @app.get("/allowlist", summary="View configured target allowlist")
-async def get_allowlist():
+async def get_allowlist(_: None = Depends(verify_discovery_api_key)):
     return {
         "status": "enforced",
         "configured_allowlist": allowlist_guard.allowlist_raw,

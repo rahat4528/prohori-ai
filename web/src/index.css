@@ -803,4 +803,16 @@ pre, code {
   transform: rotate(90deg);
 }
 
+/* Native top-layer modal dialog backdrop & scroll containment */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: var(--navy-alpha-75);
+  backdrop-filter: blur(4px);
+}
+
 

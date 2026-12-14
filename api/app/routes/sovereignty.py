@@ -52,7 +52,8 @@ async def get_audit_trail(
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
     action_type: str | None = None,
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key),
 ):
     """Retrieve append-only audit trail of all AI analyst verdicts, RAG retrievals,
 
@@ -201,7 +202,7 @@ async def approve_countermeasure(
 
 
 @router.get("/ratelimiter/denylist", summary="List currently blocked IPs")
-async def list_denylist():
+async def list_denylist(_: str = Depends(verify_api_key)):
     """Retrieve active defensive IP denylist enforced by the perimeter guard."""
     denied = sorted(default_limiter.denylist) if default_limiter else []
     entries = default_limiter.get_denylist_entries() if default_limiter else []
@@ -252,7 +253,7 @@ async def remove_denylist(
 
 
 @router.get("/sovereignty/status", summary="Data Sovereignty & Local LLM Status")
-async def sovereignty_status():
+async def sovereignty_status(_: str = Depends(verify_api_key)):
     """Report on-prem data sovereignty compliance."""
     provider_name = triage_agent.provider.provider_name if hasattr(triage_agent, "provider") else os.getenv("LLM_PROVIDER", "offline")
     return {

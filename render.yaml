@@ -24,8 +24,10 @@ services:
         value: false
       - key: DATABASE_URL
         value: sqlite+aiosqlite:///prohori.db
+      - key: PROHORI_API_KEY
+        generateValue: true
       - key: CORS_ORIGINS
-        value: '["*"]'
+        sync: false
       - key: LLM_PROVIDER
         value: auto
       - key: GEMINI_MODEL
@@ -47,7 +49,6 @@ services:
       - key: PYTHONPATH
         value: api:.
       - key: EVENT_API_URL
-        fromService:
-          type: web
-          name: prohori-api
-          property: host
+        sync: false
+      - key: PROHORI_API_KEY
+        sync: false

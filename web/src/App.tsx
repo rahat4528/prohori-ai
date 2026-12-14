@@ -8,9 +8,10 @@ import { ShortcutsModal } from "./components/ShortcutsModal";
 import { EventDetailDrawer } from "./components/EventDetailDrawer";
 import { ConnectedDevicesModal } from "./components/ConnectedDevicesModal";
 import { NotFoundPage } from "./components/NotFoundPage";
+import { AuthDialog } from "./components/AuthDialog";
 import type { SecurityEvent, Incident, ConnectedDevice } from "./types";
 import { getDeviceId, getDeviceName } from "./utils/deviceInfo";
-import { Shield, Lock, Cpu, BookOpen, ShieldAlert, Sparkles } from "lucide-react";
+import { Shield, Lock, Cpu, BookOpen, ShieldAlert, Sparkles, AlertTriangle } from "lucide-react";
 
 const isHttps = typeof window !== "undefined" && window.location.protocol === "https:";
 const defaultHost = typeof window !== "undefined" && window.location.hostname ? window.location.hostname : "localhost";
@@ -19,16 +20,9 @@ const isStaticCloudHost =
   !import.meta.env.VITE_API_BASE &&
   (window.location.hostname.endsWith(".vercel.app") || window.location.hostname.endsWith(".pages.dev"));
 const API_BASE = import.meta.env.VITE_API_BASE || (isHttps ? `https://${defaultHost}:8000` : `http://${defaultHost}:8000`);
-const API_KEY = import.meta.env.VITE_PROHORI_API_KEY || "";
-const RAW_WS_URL = import.meta.env.VITE_WS_URL || (isHttps ? `wss://${defaultHost}:8000/stream` : `ws://${defaultHost}:8000/stream`);
-const WS_URL = API_KEY
-  ? `${RAW_WS_URL}${RAW_WS_URL.includes("?") ? "&" : "?"}api_key=${encodeURIComponent(API_KEY)}`
-  : RAW_WS_URL;
+const WS_URL = import.meta.env.VITE_WS_URL || (isHttps ? `wss://${defaultHost}:8000/stream` : `ws://${defaultHost}:8000/stream`);
 const CURRENT_YEAR = new Date().getFullYear();
-const jsonHeaders: Record<string, string> = API_KEY
-  ? { "Content-Type": "application/json", "X-API-Key": API_KEY }
-  : { "Content-Type": "application/json" };
-const authHeaders: Record<string, string> = API_KEY ? { "X-API-Key": API_KEY } : {};
+const jsonHeaders: Record<string, string> = { "Content-Type": "application/json" };
 
 const DEMO_EVENT_SUITE: Array<{
   source: "honeypot" | "ratelimiter" | "scanner" | "analyst";
@@ -185,20 +179,10 @@ const DEMO_EVENT_SUITE: Array<{
   }
 ];
 
-const INITIAL_DEMO_EVENTS: SecurityEvent[] = DEMO_EVENT_SUITE.slice(0, 4).map((spec, idx) => ({
-  id: `evt-init-0${idx + 1}`,
-  ts: new Date(Date.now() - (3 - idx) * 60000).toISOString(),
-  source: spec.source,
-  severity: spec.severity,
-  type: spec.type,
-  details: spec.details,
-  analyst: spec.analyst
-}));
-
 export const App: React.FC = () => {
-  const [events, setEvents] = useState<SecurityEvent[]>(INITIAL_DEMO_EVENTS);
+  const [events, setEvents] = useState<SecurityEvent[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
-  const [selectedEvent, setSelectedEvent] = useState<SecurityEvent | null>(INITIAL_DEMO_EVENTS[0] || null);
+  const [selectedEvent, setSelectedEvent] = useState<SecurityEvent | null>(null);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
   const [globalLanguage, setGlobalLanguage] = useState<"en" | "bn">("en");
   const [approvedMap, setApprovedMap] = useState<Record<string, AuditConfirmation>>({});
@@ -218,9 +202,17 @@ export const App: React.FC = () => {
   const [connectedDevices, setConnectedDevices] = useState<ConnectedDevice[]>([]);
   const [isDevicesModalOpen, setIsDevicesModalOpen] = useState<boolean>(false);
   const [currentDeviceId] = useState<string>(() => getDeviceId());
-  const [localIp, setLocalIp] = useState<string>("192.168.1.104");
-  const [defaultGateway, setDefaultGateway] = useState<string | null>("192.168.1.1");
+  const [localIp, setLocalIp] = useState<string>("127.0.0.1");
+  const [defaultGateway, setDefaultGateway] = useState<string | null>(null);
   const [subnet, setSubnet] = useState<string>("192.168.1.0/24");
+
+  // Authentication & honest demo/offline state tracking
+  const [authRequired, setAuthRequired] = useState<boolean>(false);
+  const [authenticated, setAuthenticated] = useState<boolean>(!isStaticCloudHost);
+  const [demoModeBackend, setDemoModeBackend] = useState<boolean>(false);
+  const [isAuthDialogOpen, setIsAuthDialogOpen] = useState<boolean>(false);
+  const [backendOffline, setBackendOffline] = useState<boolean>(isStaticCloudHost);
+  const [uiStatusError, setUiStatusError] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const demoIndexRef = useRef<number>(0);
@@ -235,21 +227,60 @@ export const App: React.FC = () => {
     return () => window.removeEventListener("resize", checkMobile);
   }, []);
 
+  const checkSession = useCallback(async (): Promise<boolean> => {
+    if (isStaticCloudHost) {
+      setBackendOffline(true);
+      setAuthenticated(false);
+      return false;
+    }
+    try {
+      const resp = await fetch(`${API_BASE}/auth/session`, { credentials: "include" });
+      if (!resp.ok) {
+        setBackendOffline(true);
+        return false;
+      }
+      const data = await resp.json();
+      setBackendOffline(false);
+      setAuthRequired(Boolean(data.auth_required));
+      setDemoModeBackend(Boolean(data.demo_mode));
+      const isOk = Boolean(data.authenticated);
+      setAuthenticated(isOk);
+      if (data.auth_required && !isOk) {
+        setIsAuthDialogOpen(true);
+      }
+      return isOk;
+    } catch {
+      setBackendOffline(true);
+      return false;
+    }
+  }, []);
+
   // 1. Fetch initial telemetry, devices, and sovereignty status
   const fetchTelemetry = useCallback(async () => {
+    if (isStaticCloudHost) return;
     try {
       const [eventsRes, incRes, sovRes, devicesRes] = await Promise.all([
-        fetch(`${API_BASE}/events?limit=100`),
-        fetch(`${API_BASE}/analyst/incidents`),
-        fetch(`${API_BASE}/sovereignty/status`).catch(() => null),
-        fetch(`${API_BASE}/devices`).catch(() => null)
+        fetch(`${API_BASE}/events?limit=100`, { credentials: "include" }),
+        fetch(`${API_BASE}/analyst/incidents`, { credentials: "include" }),
+        fetch(`${API_BASE}/sovereignty/status`, { credentials: "include" }).catch(() => null),
+        fetch(`${API_BASE}/devices`, { credentials: "include" }).catch(() => null)
       ]);
+
+      if (eventsRes.status === 401 || incRes.status === 401) {
+        setAuthRequired(true);
+        setAuthenticated(false);
+        setIsAuthDialogOpen(true);
+        setBackendOffline(false);
+        return;
+      }
+
+      setBackendOffline(false);
 
       if (devicesRes && devicesRes.ok) {
         const devData = await devicesRes.json();
         if (devData.devices) setConnectedDevices(devData.devices);
         if (devData.local_ip) setLocalIp(devData.local_ip);
-        if (devData.default_gateway) setDefaultGateway(devData.default_gateway);
+        if (devData.default_gateway !== undefined) setDefaultGateway(devData.default_gateway);
         if (devData.subnet) setSubnet(devData.subnet);
       }
 
@@ -262,7 +293,7 @@ export const App: React.FC = () => {
           if (!prev && evList.length > 0) return evList[0];
           if (prev) {
             const updated = evList.find((e) => e.id === prev.id);
-            return updated || prev;
+            return updated || (evList[0] ?? null);
           }
           return null;
         });
@@ -288,25 +319,20 @@ export const App: React.FC = () => {
       }
     } catch (err) {
       console.warn("Could not fetch telemetry from API:", err);
+      setBackendOffline(true);
     }
   }, []);
 
-  // 2. Establish live WebSocket stream with automatic keepalive heartbeat & reconnection
+  // 2. Establish session check & live WebSocket stream with automatic keepalive heartbeat
   useEffect(() => {
     let isMounted = true;
-    Promise.resolve().then(() => {
-      if (isMounted) fetchTelemetry();
-    });
-
-    if (isStaticCloudHost) {
-      return;
-    }
-
     let retryTimeout: ReturnType<typeof setTimeout> | undefined;
     let pingInterval: ReturnType<typeof setInterval> | undefined;
+    let pollInterval: ReturnType<typeof setInterval> | undefined;
     let reconnectAttempt = 0;
 
     const connectWs = () => {
+      if (!isMounted || isStaticCloudHost) return;
       try {
         if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
           try {
@@ -321,6 +347,7 @@ export const App: React.FC = () => {
           if (!isMounted) return;
           reconnectAttempt = 0;
           setWsConnected(true);
+          setBackendOffline(false);
 
           // Register client device session immediately on connect
           try {
@@ -334,7 +361,7 @@ export const App: React.FC = () => {
             );
           } catch {}
 
-          // Establish periodic heartbeat every 15s to prevent NAT / proxy / browser idle socket timeouts
+          // Establish periodic heartbeat every 15s to prevent idle socket timeouts
           if (pingInterval) clearInterval(pingInterval);
           pingInterval = setInterval(() => {
             if (ws.readyState === WebSocket.OPEN) {
@@ -351,7 +378,6 @@ export const App: React.FC = () => {
         };
 
         ws.onmessage = (event) => {
-          // Ignore keepalive heartbeat responses from server
           if (event.data === "pong" || event.data === "ping") {
             return;
           }
@@ -360,18 +386,17 @@ export const App: React.FC = () => {
             if (data.type === "connection_established") {
               if (data.devices) setConnectedDevices(data.devices);
               if (data.local_ip) setLocalIp(data.local_ip);
-              if (data.default_gateway) setDefaultGateway(data.default_gateway);
+              if (data.default_gateway !== undefined) setDefaultGateway(data.default_gateway);
               if (data.subnet) setSubnet(data.subnet);
             } else if (data.type === "device_list_update") {
               if (data.devices) setConnectedDevices(data.devices);
               if (data.local_ip) setLocalIp(data.local_ip);
-              if (data.default_gateway) setDefaultGateway(data.default_gateway);
+              if (data.default_gateway !== undefined) setDefaultGateway(data.default_gateway);
               if (data.subnet) setSubnet(data.subnet);
             } else if (data.type === "new_event" && data.event) {
               setEvents((prev) => [data.event, ...prev.filter((e) => e.id !== data.event.id)]);
-              // Auto-select latest streamed event for instant feedback
               setSelectedEvent(data.event);
-              fetch(`${API_BASE}/analyst/incidents`)
+              fetch(`${API_BASE}/analyst/incidents`, { credentials: "include" })
                 .then((r) => (r.ok ? r.json() : null))
                 .then((d) => {
                   if (d?.incidents) setIncidents(d.incidents);
@@ -398,12 +423,16 @@ export const App: React.FC = () => {
           }
         };
 
-        ws.onclose = () => {
+        ws.onclose = (ev) => {
           if (pingInterval) clearInterval(pingInterval);
           if (isMounted) {
             setWsConnected(false);
+            if (ev.code === 1008) {
+              setAuthRequired(true);
+              setAuthenticated(false);
+              return;
+            }
             if (retryTimeout) clearTimeout(retryTimeout);
-            // Exponential backoff capped at 30s to avoid aggressive reconnect loops
             const backoffMs = Math.min(30000, 3000 * Math.pow(2, reconnectAttempt));
             reconnectAttempt += 1;
             retryTimeout = setTimeout(connectWs, backoffMs);
@@ -427,81 +456,124 @@ export const App: React.FC = () => {
       }
     };
 
-    connectWs();
+    const boot = async () => {
+      const ok = await checkSession();
+      if (!isMounted || !ok) return;
+      await fetchTelemetry();
+      connectWs();
+      pollInterval = setInterval(fetchTelemetry, 10000);
+    };
 
-    const interval = setInterval(fetchTelemetry, 10000);
+    Promise.resolve().then(boot);
 
     return () => {
       isMounted = false;
       if (pingInterval) clearInterval(pingInterval);
       if (retryTimeout) clearTimeout(retryTimeout);
-      clearInterval(interval);
+      if (pollInterval) clearInterval(pollInterval);
       if (wsRef.current) {
         try {
           wsRef.current.close();
         } catch {}
       }
     };
-  }, [fetchTelemetry, currentDeviceId]);
+  }, [checkSession, fetchTelemetry, currentDeviceId, authenticated]);
 
-  // 3. Trigger simulated attack telemetry (single "Run demo" action - cycles through diverse threat spectrum)
+  // 3. Trigger simulated attack telemetry (real API ingest when connected; explicit labeled preview only when offline)
   const handleTriggerDemo = useCallback(async () => {
     const demoSpec = DEMO_EVENT_SUITE[demoIndexRef.current % DEMO_EVENT_SUITE.length];
     demoIndexRef.current += 1;
+    setUiStatusError(null);
 
-    try {
-      const resp = await fetch(`${API_BASE}/events`, {
-        method: "POST",
-        headers: jsonHeaders,
-        body: JSON.stringify({
-          source: demoSpec.source,
-          severity: demoSpec.severity,
-          type: demoSpec.type,
-          details: demoSpec.details
-        })
-      });
+    if (!isStaticCloudHost) {
+      try {
+        const resp = await fetch(`${API_BASE}/events`, {
+          method: "POST",
+          credentials: "include",
+          headers: jsonHeaders,
+          body: JSON.stringify({
+            source: demoSpec.source,
+            severity: demoSpec.severity,
+            type: demoSpec.type,
+            details: { ...demoSpec.details, simulated_demo: true }
+          })
+        });
 
-      if (resp.ok) {
-        const newEv = await resp.json();
-        setEvents((prev) => [newEv, ...prev.filter((e) => e.id !== newEv.id)]);
-        setSelectedEvent(newEv);
-        if (isMobile) {
-          setActiveMobileTab("analysis");
+        if (resp.status === 401) {
+          setAuthRequired(true);
+          setAuthenticated(false);
+          setIsAuthDialogOpen(true);
+          return;
         }
+
+        if (resp.ok) {
+          const newEv = await resp.json();
+          setBackendOffline(false);
+          setEvents((prev) => [newEv, ...prev.filter((e) => e.id !== newEv.id)]);
+          setSelectedEvent(newEv);
+          if (isMobile) {
+            setActiveMobileTab("analysis");
+          }
+          return;
+        }
+
+        setUiStatusError(`Demo ingest failed (HTTP ${resp.status}).`);
+        return;
+      } catch (err) {
+        console.warn("Backend API unreachable during demo trigger; creating explicitly labelled offline preview sample:", err);
+        setBackendOffline(true);
       }
-    } catch (err) {
-      console.warn("Backend API offline, generating client-side simulated demo event:", err);
-      const simulatedDemoEv: SecurityEvent = {
-        id: "evt-demo-" + Date.now(),
-        ts: new Date().toISOString(),
-        source: demoSpec.source,
-        severity: demoSpec.severity,
-        type: demoSpec.type,
-        details: demoSpec.details,
-        analyst: demoSpec.analyst
-      };
-      setEvents((prev) => [simulatedDemoEv, ...prev.filter((e) => e.id !== simulatedDemoEv.id)]);
-      setSelectedEvent(simulatedDemoEv);
-      if (isMobile) {
-        setActiveMobileTab("analysis");
-      }
+    }
+
+    const simulatedDemoEv: SecurityEvent = {
+      id: "demo-sample-" + Date.now(),
+      ts: new Date().toISOString(),
+      source: demoSpec.source,
+      severity: demoSpec.severity,
+      type: demoSpec.type,
+      details: { ...demoSpec.details, simulated_demo: true, offline_preview: true },
+      analyst: demoSpec.analyst,
+      isDemoSample: true
+    };
+    setEvents((prev) => [simulatedDemoEv, ...prev.filter((e) => e.id !== simulatedDemoEv.id)]);
+    setSelectedEvent(simulatedDemoEv);
+    if (isMobile) {
+      setActiveMobileTab("analysis");
     }
   }, [isMobile]);
 
-  // 3b. Reset demo to clean slate
+  // 3b. Reset demo to clean slate (do not silently clear if server rejects)
   const handleResetDemo = useCallback(async () => {
+    setUiStatusError(null);
+    if (isStaticCloudHost || backendOffline) {
+      setEvents((prev) => prev.filter((e) => !e.isDemoSample));
+      setSelectedEvent(null);
+      return;
+    }
     try {
-      await fetch(`${API_BASE}/demo/reset`, {
+      const resp = await fetch(`${API_BASE}/demo/reset`, {
         method: "POST",
+        credentials: "include",
         headers: jsonHeaders
       });
+      if (resp.status === 401) {
+        setAuthRequired(true);
+        setAuthenticated(false);
+        setIsAuthDialogOpen(true);
+        return;
+      }
+      if (!resp.ok) {
+        setUiStatusError(`Could not reset backend alerts (HTTP ${resp.status}).`);
+        return;
+      }
       setEvents([]);
       setSelectedEvent(null);
       setIncidents([]);
     } catch (err) {
       console.error("Failed to reset demo:", err);
+      setUiStatusError("Backend unreachable: failed to reset database.");
     }
-  }, []);
+  }, [backendOffline]);
 
   // 4. Toggle Data Sovereignty Mode
   const handleToggleSovereignty = async () => {
@@ -509,15 +581,22 @@ export const App: React.FC = () => {
     try {
       const resp = await fetch(`${API_BASE}/sovereignty/toggle`, {
         method: "POST",
+        credentials: "include",
         headers: jsonHeaders,
         body: JSON.stringify({ mode: nextMode })
       });
+      if (resp.status === 401) {
+        setIsAuthDialogOpen(true);
+        return;
+      }
       if (resp.ok) {
-        setIsLocalSovereignty(!isLocalSovereignty);
-        setActiveProvider(nextMode === "local" ? "ollama-local (llama3.2)" : "cloud-hybrid");
+        const data = await resp.json();
+        setIsLocalSovereignty(nextMode === "local");
+        setActiveProvider(String(data.active_llm_backend || (nextMode === "local" ? "deterministic-offline-rag" : "cloud-hybrid")));
       }
     } catch (e) {
       console.error("Failed to toggle sovereignty:", e);
+      setUiStatusError("Failed to toggle sovereignty mode: backend unreachable.");
     }
   };
 
@@ -526,28 +605,39 @@ export const App: React.FC = () => {
     try {
       const resp = await fetch(`${API_BASE}/analyst/triage/${eventId}`, {
         method: "POST",
-        headers: authHeaders
+        credentials: "include"
       });
+      if (resp.status === 401) {
+        setIsAuthDialogOpen(true);
+        return;
+      }
       if (resp.ok) {
         const updated = await resp.json();
         setEvents((prev) => prev.map((e) => (e.id === updated.id ? updated : e)));
         setSelectedEvent(updated);
+      } else {
+        setUiStatusError(`Re-triage failed (HTTP ${resp.status}).`);
       }
     } catch (err) {
       console.error("Retriage request failed:", err);
+      setUiStatusError("Re-triage failed: backend API unreachable.");
     }
   };
 
-  // 6. Human-in-the-Loop Countermeasure Approval
+  // 6. Human-in-the-Loop Countermeasure Approval (NEVER fabricate local enforcement on API failure)
   const handleApproveDefense = async (
     actionId: string,
     target: string,
     actionType: string
   ): Promise<AuditConfirmation | void> => {
+    if (isStaticCloudHost) {
+      throw new Error("Static demo preview: connect a Prohori API backend to enforce live firewall blocks.");
+    }
     let resp: Response;
     try {
       resp = await fetch(`${API_BASE}/audit/approve`, {
         method: "POST",
+        credentials: "include",
         headers: jsonHeaders,
         body: JSON.stringify({
           action_id: actionId,
@@ -556,23 +646,16 @@ export const App: React.FC = () => {
           operator_id: "SOC_CONSOLE_OPERATOR"
         })
       });
-    } catch (err) {
-      console.warn("Backend API offline, applying client-side simulated countermeasure approval:", err);
-      const simulatedApproval: AuditConfirmation = {
-        audit_id: "audit-sim-" + Date.now(),
-        action_id: actionId,
-        target: target,
-        timestamp: new Date().toISOString(),
-        enforcement: "PERIMETER_FIREWALL_BLOCK",
-        status: "APPROVED"
-      };
-      const actionKey = selectedEvent ? `${selectedEvent.id}_${target}` : actionId;
-      setApprovedMap((prev) => ({
-        ...prev,
-        [actionKey]: simulatedApproval,
-        [actionId]: simulatedApproval
-      }));
-      return simulatedApproval;
+    } catch {
+      setBackendOffline(true);
+      throw new Error("Backend API unreachable: countermeasure was NOT applied and no audit entry was recorded.");
+    }
+
+    if (resp.status === 401) {
+      setAuthRequired(true);
+      setAuthenticated(false);
+      setIsAuthDialogOpen(true);
+      throw new Error("Sign-in required before enforcing countermeasures.");
     }
 
     if (!resp.ok) {
@@ -591,7 +674,6 @@ export const App: React.FC = () => {
       [actionKey]: data,
       [actionId]: data
     }));
-    // Refresh incidents
     fetchTelemetry();
     return data;
   };
@@ -600,17 +682,34 @@ export const App: React.FC = () => {
   const handleTriggerLanScan = useCallback(async () => {
     const res = await fetch(`${API_BASE}/devices/scan`, {
       method: "POST",
-      headers: authHeaders
+      credentials: "include"
     });
+    if (res.status === 401) {
+      setIsAuthDialogOpen(true);
+      throw new Error("Authentication required for LAN scan.");
+    }
     if (!res.ok) {
       throw new Error(`LAN scan returned HTTP ${res.status}`);
     }
     const data = await res.json();
     if (data.devices) setConnectedDevices(data.devices);
     if (data.local_ip) setLocalIp(data.local_ip);
-    if (data.default_gateway) setDefaultGateway(data.default_gateway);
+    if (data.default_gateway !== undefined) setDefaultGateway(data.default_gateway);
     if (data.subnet) setSubnet(data.subnet);
   }, []);
+
+  const handleSignOut = async () => {
+    try {
+      await fetch(`${API_BASE}/auth/logout`, { method: "POST", credentials: "include" });
+    } catch {}
+    setAuthenticated(false);
+    setWsConnected(false);
+    setEvents([]);
+    setSelectedEvent(null);
+    setIncidents([]);
+    setConnectedDevices([]);
+    if (authRequired) setIsAuthDialogOpen(true);
+  };
 
   // 7. Global Accessible Keyboard Shortcuts
   useEffect(() => {
@@ -652,6 +751,8 @@ export const App: React.FC = () => {
   }, [handleTriggerDemo, handleResetDemo]);
 
   const isBn = globalLanguage === "bn";
+  const hasDemoSamples = events.some((ev) => Boolean(ev.isDemoSample));
+  const showDemoOrOfflineBanner = isStaticCloudHost || backendOffline || hasDemoSamples || (authRequired && !authenticated);
 
   if (isNotFound) {
     return <NotFoundPage isBn={isBn} />;
@@ -673,7 +774,7 @@ export const App: React.FC = () => {
         onOpenShortcuts={() => setIsShortcutsOpen(true)}
         activeProvider={activeProvider}
         apiBase={API_BASE}
-        connectedDevicesCount={connectedDevices.length || 1}
+        connectedDevicesCount={connectedDevices.length}
         atRiskDevicesCount={
           connectedDevices.filter(
             (d) =>
@@ -684,7 +785,121 @@ export const App: React.FC = () => {
           ).length
         }
         onOpenConnectedDevices={() => setIsDevicesModalOpen(true)}
+        authenticated={authenticated}
+        authRequired={authRequired}
+        onOpenSignIn={() => setIsAuthDialogOpen(true)}
+        onSignOut={handleSignOut}
       />
+
+      {/* Explicit Demo / Offline / Auth Status Banner (P0-4 honesty requirement) */}
+      {showDemoOrOfflineBanner && (
+        <div
+          role="status"
+          style={{
+            marginBottom: "14px",
+            padding: "10px 16px",
+            borderRadius: "8px",
+            background: "var(--coral-alpha-15)",
+            border: "1.5px solid var(--coral)",
+            color: "var(--navy)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: "10px",
+            fontSize: "13px",
+            fontWeight: 700
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <AlertTriangle size={16} color="var(--navy)" />
+            <span>
+              {isStaticCloudHost
+                ? isBn
+                  ? "স্ট্যাটিক ডেমো প্রিভিউ — লাইভ ব্যাকএন্ড সংযুক্ত নেই; প্রদর্শিত সতর্কতাগুলো শুধুমাত্র নমুনা।"
+                  : "STATIC DEMO PREVIEW — Deployed without a live backend API; simulated sample alerts only."
+                : authRequired && !authenticated
+                ? isBn
+                  ? "প্রবেশাধিকার প্রয়োজন — লাইভ সতর্কতা ও ডিভাইস দেখতে অনুগ্রহ করে অপারেটর API কী দিয়ে সাইন ইন করুন।"
+                  : "SIGN-IN REQUIRED — Operator authentication is active; sign in with PROHORI_API_KEY to view live telemetry."
+                : backendOffline
+                ? isBn
+                  ? "ব্যাকএন্ড সংযোগ বিচ্ছিন্ন (DEMO DATA) — প্রহরী API পাওয়া যাচ্ছে না; নিচের ডেমো তথ্য নমুনা মাত্র।"
+                  : "DEMO DATA — Backend API not connected; alerts shown below are simulated preview samples."
+                : isBn
+                ? "নমুনা ডেমো সতর্কতা প্রদর্শিত হচ্ছে।"
+                : "DEMO DATA — Explicitly simulated sample alerts are active in this view."}
+            </span>
+          </div>
+          {authRequired && !authenticated && !isStaticCloudHost && (
+            <button
+              type="button"
+              onClick={() => setIsAuthDialogOpen(true)}
+              className="btn"
+              style={{
+                padding: "5px 12px",
+                background: "var(--navy)",
+                color: "var(--cream)",
+                border: "1px solid var(--navy)",
+                borderRadius: "6px",
+                fontWeight: 800,
+                fontSize: "12px",
+                cursor: "pointer"
+              }}
+            >
+              {isBn ? "সাইন ইন করুন" : "Operator Sign-In"}
+            </button>
+          )}
+        </div>
+      )}
+
+      {demoModeBackend && authenticated && !showDemoOrOfflineBanner && (
+        <div
+          role="status"
+          style={{
+            marginBottom: "12px",
+            padding: "6px 14px",
+            borderRadius: "6px",
+            background: "var(--navy-alpha-08)",
+            border: "1px solid var(--navy-alpha-20)",
+            color: "var(--navy)",
+            fontSize: "12px",
+            fontWeight: 700
+          }}
+        >
+          {isBn
+            ? "ডেমো মোড সক্রিয় (DEMO_MODE=true) — স্থানীয় পরীক্ষার জন্য অনুমোদিত।"
+            : "DEMO_MODE=true active — running with relaxed local demo authentication."}
+        </div>
+      )}
+
+      {uiStatusError && (
+        <div
+          role="alert"
+          style={{
+            marginBottom: "12px",
+            padding: "8px 14px",
+            borderRadius: "6px",
+            background: "var(--coral-alpha-20)",
+            border: "1px solid var(--coral)",
+            color: "var(--navy)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            fontSize: "12.5px",
+            fontWeight: 700
+          }}
+        >
+          <span>{uiStatusError}</span>
+          <button
+            type="button"
+            onClick={() => setUiStatusError(null)}
+            style={{ background: "transparent", border: "none", color: "var(--navy)", cursor: "pointer", fontWeight: 800 }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* 2. Mobile Tab Switcher (< 900px) */}
       <div className="mobile-tab-bar" role="tablist" aria-label="Mobile View Switcher">
@@ -861,20 +1076,32 @@ export const App: React.FC = () => {
         currentDeviceId={currentDeviceId}
         globalLanguage={globalLanguage}
         localIp={localIp}
-        defaultGateway={defaultGateway}
+        defaultGateway={defaultGateway ?? undefined}
         subnet={subnet}
         onRefresh={() => {
-          fetch(`${API_BASE}/devices`)
+          fetch(`${API_BASE}/devices`, { credentials: "include" })
             .then((r) => (r.ok ? r.json() : null))
             .then((d) => {
               if (d?.devices) setConnectedDevices(d.devices);
               if (d?.local_ip) setLocalIp(d.local_ip);
-              if (d?.default_gateway) setDefaultGateway(d.default_gateway);
+              if (d?.default_gateway !== undefined) setDefaultGateway(d.default_gateway);
               if (d?.subnet) setSubnet(d.subnet);
             })
             .catch(() => {});
         }}
         onTriggerLanScan={handleTriggerLanScan}
+      />
+
+      <AuthDialog
+        isOpen={isAuthDialogOpen}
+        onClose={() => setIsAuthDialogOpen(false)}
+        onAuthenticated={() => {
+          setIsAuthDialogOpen(false);
+          setAuthenticated(true);
+          fetchTelemetry();
+        }}
+        apiBase={API_BASE}
+        globalLanguage={globalLanguage}
       />
 
       {isRawDrawerOpen && (

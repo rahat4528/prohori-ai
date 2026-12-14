@@ -17,10 +17,6 @@ DEFAULT_ALLOWLIST = [
     "127.0.0.1",
     "localhost",
     "::1",
-    "10.0.0.0/8",      # Internal lab subnets
-    "172.16.0.0/12",
-    "192.168.0.0/16",
-    "10.10.10.0/24"
 ]
 
 # Unconditionally blocked SSRF / cloud-metadata destinations

@@ -35,7 +35,7 @@ export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({
     Promise.resolve().then(() => {
       if (isMounted) setLoading(true);
     });
-    fetch(`${apiBase}/audit?limit=50`)
+    fetch(`${apiBase}/audit?limit=50`, { credentials: "include" })
       .then(async (r) => {
         if (!r.ok) {
           throw new Error(`Audit API returned HTTP ${r.status}`);

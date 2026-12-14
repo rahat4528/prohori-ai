@@ -9,9 +9,9 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import desc, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,6 +21,8 @@ from analyst.agents.correlation import correlation_agent
 from analyst.agents.triage import triage_agent
 from analyst.ask import analyst_assistant
 from knowledge.retriever import kb_retriever
+from sensors.ip_utils import extract_client_ip
+from sensors.ratelimiter.limiter import SlidingWindowRateLimiter
 
 from ..audit import record_audit_entry
 from ..auth import verify_api_key
@@ -31,12 +33,28 @@ from ..models import Event, EventSeverity, EventSource
 
 router = APIRouter(prefix="/analyst", tags=["AI SOC Analyst"])
 
+_ask_limiter = SlidingWindowRateLimiter(
+    window_seconds=30,
+    max_requests=15,
+    temp_block_seconds=30,
+    extended_block_seconds=120,
+)
+
 
 class AskRequest(BaseModel):
     query: str | None = Field(None, max_length=500, description="Free-text operator question")
     question: str | None = Field(None, max_length=500, description="Alternative field for operator question")
     language: str | None = Field(None, pattern="^(en|bn)$", description="'en' for English, 'bn' for Bangla")
     event_context: dict[str, Any] | None = Field(None, description="Context of the currently selected security event")
+
+    @field_validator("event_context", mode="after")
+    @classmethod
+    def limit_event_context_size(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        if value is None:
+            return None
+        if len(json.dumps(value, default=str).encode("utf-8")) > 16_384:
+            raise ValueError("event_context exceeds 16 KB limit.")
+        return value
 
     @model_validator(mode="after")
     def validate_query_or_question(self):
@@ -46,6 +64,17 @@ class AskRequest(BaseModel):
         self.query = raw_text.strip()
         self.question = raw_text.strip()
         return self
+
+
+def _enforce_ask_rate_limit(request: Request) -> None:
+    client_ip = extract_client_ip(request, default_host="127.0.0.1")
+    decision = _ask_limiter.evaluate(client_ip, str(request.url.path))
+    if not decision.allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Ask Analyst rate limit exceeded. Retry in {decision.retry_after}s.",
+            headers={"Retry-After": str(decision.retry_after)},
+        )
 
 
 class AskResponse(BaseModel):
@@ -131,11 +160,17 @@ async def trigger_triage(
 
 
 @router.post("/ask", response_model=AskResponse, summary="Ask the AI SOC Analyst a natural-language question")
-async def ask_analyst(payload: AskRequest, db: AsyncSession = Depends(get_db)):
+async def ask_analyst(
+    payload: AskRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key),
+):
     """Answer natural language security questions grounded in recent telemetry and MITRE ATT&CK.
 
-    Supports English and Bangla.
+    Supports English and Bangla. Requires authentication and enforces per-IP rate limiting.
     """
+    _enforce_ask_rate_limit(request)
     # Fetch 10 most recent events for context
     stmt = select(EventRecord).order_by(desc(EventRecord.ts)).limit(10)
     result = await db.execute(stmt)
@@ -164,8 +199,14 @@ async def ask_analyst(payload: AskRequest, db: AsyncSession = Depends(get_db)):
 
 
 @router.post("/ask/stream", summary="Stream natural-language response from AI SOC Analyst via SSE")
-async def ask_analyst_stream(payload: AskRequest, db: AsyncSession = Depends(get_db)):
+async def ask_analyst_stream(
+    payload: AskRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key),
+):
     """Answer natural language security questions with Server-Sent Events (SSE) streaming."""
+    _enforce_ask_rate_limit(request)
     stmt = select(EventRecord).order_by(desc(EventRecord.ts)).limit(10)
     result = await db.execute(stmt)
     records = result.scalars().all()
@@ -227,7 +268,10 @@ async def ask_analyst_stream(payload: AskRequest, db: AsyncSession = Depends(get
 
 
 @router.get("/knowledge/{doc_id}", summary="Retrieve full MITRE ATT&CK technique or CVE document")
-async def get_knowledge_doc(doc_id: str):
+async def get_knowledge_doc(
+    doc_id: str,
+    _: str = Depends(verify_api_key),
+):
     """Retrieve full grounding document by technique or vulnerability ID (e.g., T1110.001, CVE-2023-38606)."""
     doc = kb_retriever.get_document_by_id(doc_id)
     if not doc:
@@ -251,7 +295,8 @@ def _parse_iso_dt(val: str | None) -> datetime | None:
 @router.get("/incidents", summary="Get correlated multi-stage attack incidents")
 async def list_incidents(
     limit: int = Query(100, ge=10, le=500),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key),
 ):
     """Correlate recent events into attack campaign chains with persistent lifecycle status."""
     stmt = select(EventRecord).order_by(desc(EventRecord.ts)).limit(limit)

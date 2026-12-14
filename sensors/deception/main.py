@@ -8,8 +8,11 @@ All actions are static simulations designed to attract and record attacker telem
 """
 
 import asyncio
+import hashlib
+import hmac
 import logging
 import os
+import secrets
 from datetime import UTC, datetime
 from typing import Any
 
@@ -36,6 +39,50 @@ tracker = InteractionTracker(
     threshold=deception_settings.BRUTE_FORCE_THRESHOLD
 )
 _background_tasks: set[asyncio.Task[Any]] = set()
+_EPHEMERAL_CRED_SALT = secrets.token_bytes(16)
+_COMMON_WEAK_PASSWORDS = {
+    "1234",
+    "12345",
+    "123456",
+    "12345678",
+    "password",
+    "admin",
+    "root",
+    "qwerty",
+    "letmein",
+    "welcome",
+    "pass123",
+    "admin123",
+    "test",
+    "guest",
+}
+
+
+def summarize_credential_attempt(raw_password: str | None) -> dict[str, Any]:
+    """Produce non-reversible metadata about attempted credentials without storing plaintext."""
+    if not raw_password:
+        return {
+            "password_length": 0,
+            "password_classes": [],
+            "password_is_common": False,
+            "password_fingerprint": None,
+        }
+    classes: list[str] = []
+    if any(ch.islower() for ch in raw_password):
+        classes.append("lower")
+    if any(ch.isupper() for ch in raw_password):
+        classes.append("upper")
+    if any(ch.isdigit() for ch in raw_password):
+        classes.append("digit")
+    if any(not ch.isalnum() for ch in raw_password):
+        classes.append("symbol")
+    fp = hmac.new(_EPHEMERAL_CRED_SALT, raw_password.encode("utf-8", errors="ignore"), hashlib.sha256).hexdigest()[:16]
+    return {
+        "password_length": len(raw_password),
+        "password_classes": classes,
+        "password_is_common": raw_password.lower() in _COMMON_WEAK_PASSWORDS,
+        "password_fingerprint": fp,
+    }
 
 HTML_LOGIN_PAGE = """<!DOCTYPE html>
 <html lang="en">
@@ -131,7 +178,7 @@ async def simulated_login_attempt(
             pass
 
     username = str(username or "<unspecified>")[:256]
-    password = str(password or "<unspecified>")[:256]
+    cred_summary = summarize_credential_attempt(password if isinstance(password, str) else None)
     user_agent = str(user_agent)[:256]
 
     # Track attempts from this IP to detect brute-force patterns
@@ -147,7 +194,7 @@ async def simulated_login_attempt(
         "details": {
             "source_ip": client_ip,
             "username_tried": username,
-            "password_tried": password,
+            **cred_summary,
             "user_agent": user_agent,
             "target_path": path,
             "attempts_in_window": attempt_count,

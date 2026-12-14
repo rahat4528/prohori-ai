@@ -33,6 +33,7 @@ export interface SecurityEvent {
   type: string;
   details: Record<string, any>;
   analyst?: AnalystEnrichment | null;
+  isDemoSample?: boolean;
 }
 
 export interface Incident {

@@ -33,6 +33,10 @@ interface HeaderProps {
   connectedDevicesCount?: number;
   atRiskDevicesCount?: number;
   onOpenConnectedDevices?: () => void;
+  authenticated?: boolean;
+  authRequired?: boolean;
+  onOpenSignIn?: () => void;
+  onSignOut?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -48,9 +52,13 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenShortcuts,
   activeProvider = "deterministic-offline-rag",
   apiBase = "http://localhost:8000",
-  connectedDevicesCount = 1,
+  connectedDevicesCount = 0,
   atRiskDevicesCount = 0,
-  onOpenConnectedDevices
+  onOpenConnectedDevices,
+  authenticated = false,
+  authRequired = false,
+  onOpenSignIn,
+  onSignOut
 }) => {
   const [isRunningDemo, setIsRunningDemo] = useState<boolean>(false);
   const [isMoreOpen, setIsMoreOpen] = useState<boolean>(false);
@@ -501,6 +509,33 @@ export const Header: React.FC<HeaderProps> = ({
                     </span>
                     <span style={{ fontSize: "11px", color: "var(--cream-alpha-75)" }}>
                       {isBn ? "নতুন সেশনের জন্য তালিকা পরিষ্কার" : "Clear alerts for clean run"}
+                    </span>
+                  </div>
+                </button>
+              )}
+
+              {/* Operator Sign-In / Sign-Out */}
+              {authRequired && (authenticated ? onSignOut : onOpenSignIn) && (
+                <button
+                  onClick={() => {
+                    setIsMoreOpen(false);
+                    if (authenticated) onSignOut?.();
+                    else onOpenSignIn?.();
+                  }}
+                  className="dropdown-item"
+                  role="menuitem"
+                >
+                  <Lock size={16} color={authenticated ? "var(--coral)" : "var(--cream)"} />
+                  <div style={{ display: "flex", flexDirection: "column" }}>
+                    <span style={{ fontWeight: 700, color: "var(--cream)" }}>
+                      {authenticated
+                        ? (isBn ? "সাইন আউট" : "Sign Out")
+                        : (isBn ? "অপারেটর সাইন ইন" : "Operator Sign-In")}
+                    </span>
+                    <span style={{ fontSize: "11px", color: "var(--cream-alpha-75)" }}>
+                      {authenticated
+                        ? (isBn ? "সুরক্ষিত সেশন বন্ধ করুন" : "End operator session")
+                        : (isBn ? "API কী দিয়ে প্রবেশ করুন" : "Authenticate with API key")}
                     </span>
                   </div>
                 </button>

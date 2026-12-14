@@ -78,12 +78,31 @@ async def test_scan_endpoint_allows_local():
 
 
 @pytest.mark.asyncio
-async def test_allowlist_view():
+async def test_allowlist_view_and_fail_closed_auth(monkeypatch):
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        resp = await client.get("/allowlist")
+        # Without key and DEMO_MODE=false -> fail closed (401)
+        monkeypatch.setenv("DEMO_MODE", "false")
+        monkeypatch.delenv("PROHORI_API_KEY", raising=False)
+        assert (await client.get("/allowlist")).status_code == 401
+        assert (await client.post("/scan", json={"target": "127.0.0.1"})).status_code == 401
+
+        # With configured key -> require X-API-Key header
+        monkeypatch.setenv("PROHORI_API_KEY", "disc-secret")
+        assert (await client.get("/allowlist")).status_code == 401
+        resp = await client.get("/allowlist", headers={"X-API-Key": "disc-secret"})
         assert resp.status_code == 200
         data = resp.json()
         assert data["status"] == "enforced"
         assert "DEFENSIVE_LAB_ONLY" in data["policy"]
+
+
+def test_default_allowlist_restricts_lan_unless_configured(monkeypatch):
+    """P0-5: Default allowlist must be loopback-only unless DISCOVERY_ALLOWLIST widens it."""
+    monkeypatch.delenv("DISCOVERY_ALLOWLIST", raising=False)
+    default_guard = TargetAllowlistGuard()
+    assert default_guard.is_allowed("127.0.0.1") is True
+    assert default_guard.is_allowed("localhost") is True
+    assert default_guard.is_allowed("192.168.1.50") is False
+    assert default_guard.is_allowed("10.0.0.1") is False
 

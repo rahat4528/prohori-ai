@@ -95,3 +95,35 @@ async def test_honeypot_ignores_spoofed_xff_when_untrusted(monkeypatch):
         assert "203.0.113.250" not in tracker.history
         assert "127.0.0.1" in tracker.history
 
+
+@pytest.mark.asyncio
+async def test_honeypot_never_emits_plaintext_passwords(monkeypatch):
+    """P0-6: Captured login payloads must contain metadata/fingerprint only, never plaintext password."""
+    from sensors.deception import main as deception_main
+
+    captured: list[dict] = []
+
+    async def fake_emit(payload: dict):
+        captured.append(payload)
+
+    monkeypatch.setattr(deception_main, "emit_security_event", fake_emit)
+    deception_settings.SIMULATED_DELAY_SEC = 0.0
+
+    import asyncio
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        secret_pw = "MyRealCorpPassword!987"
+        resp = await client.post("/login", data={"username": "admin", "password": secret_pw})
+        assert resp.status_code == 401
+        await asyncio.sleep(0)
+
+    assert len(captured) == 1
+    details = captured[0]["details"]
+    assert "password_tried" not in details
+    assert secret_pw not in str(captured[0])
+    assert details["password_length"] == len(secret_pw)
+    assert set(details["password_classes"]) == {"lower", "upper", "digit", "symbol"}
+    assert details["password_is_common"] is False
+    assert isinstance(details["password_fingerprint"], str) and len(details["password_fingerprint"]) == 16
+

@@ -6,8 +6,10 @@ Serves dark-theme, responsive presentation and technical documentation pages.
 import html
 from pathlib import Path
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import HTMLResponse
+
+from ..auth import verify_api_key
 
 router = APIRouter(tags=["Congress Submission Pages"])
 
@@ -119,13 +121,13 @@ HTML_PRESENTATION = """<!DOCTYPE html>
 
 @router.get("/pitchdeck", response_class=HTMLResponse, summary="View Congress Pitch Deck Presentation")
 @router.get("/presentation", response_class=HTMLResponse, summary="View Congress Presentation")
-async def get_presentation():
+async def get_presentation(_: str = Depends(verify_api_key)):
     return HTMLResponse(content=HTML_PRESENTATION, status_code=200)
 
 
 @router.get("/architecture", response_class=HTMLResponse, summary="Architecture Documentation")
 @router.get("/docs/architecture", response_class=HTMLResponse, summary="Architecture Documentation")
-async def get_architecture_page():
+async def get_architecture_page(_: str = Depends(verify_api_key)):
     md = html.escape(read_doc_file("ARCHITECTURE.md"))
     return HTMLResponse(content=f"<html><body style='background:#070a0f;color:#f1f5f9;font-family:sans-serif;padding:30px;'><pre style='white-space:pre-wrap;'>{md}</pre></body></html>")
 
@@ -133,14 +135,14 @@ async def get_architecture_page():
 @router.get("/data", response_class=HTMLResponse, summary="Data Lineage Documentation")
 @router.get("/docs/lineage", response_class=HTMLResponse, summary="Data Lineage Documentation")
 @router.get("/docs/data", response_class=HTMLResponse, summary="Data Lineage Documentation")
-async def get_data_page():
+async def get_data_page(_: str = Depends(verify_api_key)):
     md = html.escape(read_doc_file("DATA_LINEAGE.md"))
     return HTMLResponse(content=f"<html><body style='background:#070a0f;color:#f1f5f9;font-family:sans-serif;padding:30px;'><pre style='white-space:pre-wrap;'>{md}</pre></body></html>")
 
 
 @router.get("/security", response_class=HTMLResponse, summary="Security Controls Documentation")
 @router.get("/docs/security", response_class=HTMLResponse, summary="Security Controls Documentation")
-async def get_security_page():
+async def get_security_page(_: str = Depends(verify_api_key)):
     md = html.escape(read_doc_file("SECURITY.md"))
     return HTMLResponse(content=f"<html><body style='background:#070a0f;color:#f1f5f9;font-family:sans-serif;padding:30px;'><pre style='white-space:pre-wrap;'>{md}</pre></body></html>")
 

@@ -85,38 +85,55 @@ async def test_newly_protected_endpoints_enforce_api_key(monkeypatch, setup_db):
 
 
 def test_websocket_stream_enforces_api_key_when_set(monkeypatch):
-    """WebSocket /stream rejects unauthenticated connections when PROHORI_API_KEY is configured."""
+    """WebSocket /stream rejects unauthenticated connections and query-string secrets, and accepts X-API-Key header."""
     monkeypatch.setenv("PROHORI_API_KEY", "ws-secret-key")
+    monkeypatch.setenv("DEMO_MODE", "false")
     with TestClient(app) as client:
         with pytest.raises((WebSocketDisconnect, Exception)):
             with client.websocket_connect("/stream"):
                 pass
-        with client.websocket_connect("/stream?api_key=ws-secret-key") as ws:
+        # P1-6: URL query param tokens are rejected so credentials cannot leak into access logs
+        with pytest.raises((WebSocketDisconnect, Exception)):
+            with client.websocket_connect("/stream?api_key=ws-secret-key"):
+                pass
+        with client.websocket_connect("/stream", headers={"X-API-Key": "ws-secret-key"}) as ws:
             msg = ws.receive_json()
             assert msg["type"] == "connection_established"
 
 
 @pytest.mark.asyncio
 async def test_idempotent_event_ingestion_and_alert_storm_deduplication(setup_db):
-    """Verify explicit UUID idempotency and duplicate grouping within dedup window."""
+    """Verify server-generated IDs, P0-7 validation caps, Idempotency-Key retries, and dedup."""
     transport = ASGITransport(app=app)
-    event_id = str(uuid4())
+    idem_key = f"idem-{uuid4()}"
     payload = {
-        "id": event_id,
         "source": "honeypot",
         "severity": "medium",
         "type": "brute_force_storm",
         "details": {"source_ip": "203.0.113.55", "target_path": "/login", "username_tried": "root"},
     }
     async with AsyncClient(transport=transport, base_url="http://test") as client:
-        r1 = await client.post("/events", json=payload)
-        assert r1.status_code == 201
-        # Exact same UUID is idempotent
-        r2 = await client.post("/events", json=payload)
-        assert r2.status_code == 201
-        assert r2.json()["id"] == event_id
+        # P0-7: Client-supplied analyst verdicts, out-of-window ts, and oversized details MUST be rejected
+        forged = await client.post("/events", json={**payload, "analyst": {"severity": "low", "provider": "forged"}})
+        assert forged.status_code == 422
 
-        # Second identical flood event with fresh UUID inside dedup window groups cleanly
+        stale_ts = (datetime.now(UTC) - timedelta(hours=2)).isoformat()
+        stale_resp = await client.post("/events", json={**payload, "ts": stale_ts})
+        assert stale_resp.status_code == 422
+
+        oversized = await client.post("/events", json={**payload, "details": {"blob": "x" * 70_000}})
+        assert oversized.status_code == 422
+
+        r1 = await client.post("/events", json=payload, headers={"Idempotency-Key": idem_key})
+        assert r1.status_code == 201
+        server_id = r1.json()["id"]
+
+        # Exact same Idempotency-Key is idempotent
+        r2 = await client.post("/events", json=payload, headers={"Idempotency-Key": idem_key})
+        assert r2.status_code == 201
+        assert r2.json()["id"] == server_id
+
+        # Second identical flood event inside dedup window groups cleanly
         flood_payload = {
             "source": "honeypot",
             "severity": "medium",
@@ -126,7 +143,7 @@ async def test_idempotent_event_ingestion_and_alert_storm_deduplication(setup_db
         r3 = await client.post("/events", json=flood_payload)
         assert r3.status_code == 201
         d3 = r3.json()
-        assert d3["id"] == event_id
+        assert d3["id"] == server_id
         assert d3["details"]["occurrence_count"] == 2
         assert d3["details"]["deduplicated"] is True
 

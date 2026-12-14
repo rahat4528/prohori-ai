@@ -10,6 +10,7 @@ Sovereignty semantics for `LLM_PROVIDER`:
   `auto` resolves `Gemini -> Groq -> Ollama -> DeterministicOfflineProvider`.
 """
 
+import logging
 import os
 from typing import Any
 
@@ -18,6 +19,8 @@ from .gemini import GeminiProvider
 from .groq import GroqProvider
 from .offline import DeterministicOfflineProvider
 from .ollama import OllamaProvider
+
+logger = logging.getLogger("prohori.llm.factory")
 
 
 def _initial_is_local() -> bool:
@@ -103,6 +106,8 @@ def get_llm_provider() -> LLMProvider:
                 return GroqProvider(api_key=api_key, model=model)
 
     # Default fallback to deterministic offline RAG engine
+    if choice not in ("auto", "offline", "ollama", "gemini", "groq"):
+        logger.warning(f"Unknown LLM_PROVIDER='{choice}'; falling back to DeterministicOfflineProvider.")
     return DeterministicOfflineProvider()
 
 

@@ -34,7 +34,7 @@ def run_deception_demo(client: httpx.Client):
     time.sleep(1)
 
     print_step("Phase 2: Simulating Credential Stuffing & Brute Force Burst")
-    attacker_ip = "192.168.1.189"
+    attacker_ip = os.getenv("PROHORI_DEMO_IP") or "198.51.100.189"
     passwords = ["admin", "123456", "password", "SuperSecret!", "toor"]
 
     for idx, pwd in enumerate(passwords, 1):

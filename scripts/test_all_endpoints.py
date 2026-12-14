@@ -54,7 +54,7 @@ endpoints: list[tuple[str, str, dict[str, Any] | None, dict[str, Any] | None, di
     ("POST", "/audit/approve", {
         "action_id": "act-101",
         "target": "198.51.100.99",
-        "action_type": "IP_BLOCK",
+        "action_type": "FIREWALL_BLOCK_IP",
         "operator_id": "Orionids-SecOps",
     }, {"action_id": ""}, {}),
     ("GET", "/events", None, None, None),

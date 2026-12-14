@@ -37,7 +37,7 @@ SAMPLE_EVENTS = [
         "severity": "high",
         "type": "login_attempt_burst",
         "details": {
-            "source_ip": "192.168.1.189",
+            "source_ip": "198.51.100.189",
             "username_tried": "admin",
             "burst_count": 45,
             "target_service": "ssh"
@@ -72,7 +72,7 @@ SAMPLE_EVENTS = [
         "severity": "high",
         "type": "vulnerability_detected",
         "details": {
-            "target_ip": "192.168.1.50",
+            "target_ip": "198.51.100.50",
             "port": 22,
             "cve_id": "CVE-2023-38606",
             "service": "OpenSSH 9.5",
@@ -85,7 +85,7 @@ SAMPLE_EVENTS = [
         "severity": "critical",
         "type": "multi_stage_attack_campaign",
         "details": {
-            "attacker_ip": "192.168.1.189",
+            "attacker_ip": "198.51.100.189",
             "stages": ["reconnaissance", "credential_stuffing", "api_exhaustion"],
             "total_sensor_events": 8
         }
@@ -161,7 +161,7 @@ SAMPLE_EVENTS = [
         "severity": "medium",
         "type": "c2_beaconing",
         "details": {
-            "source_ip": "192.168.1.115",
+            "source_ip": "198.51.100.115",
             "destination_ip": "91.134.200.11",
             "frequency_seconds": 60,
             "jitter_percent": 15,
@@ -199,7 +199,7 @@ SAMPLE_EVENTS = [
         "severity": "high",
         "type": "default_credentials_probe",
         "details": {
-            "source_ip": "192.168.1.205",
+            "source_ip": "198.51.100.205",
             "credentials_tried": ["admin:admin", "root:toor", "test:test"],
             "target_device": "IP Camera Web Portal",
             "mitre": "T1078.001"
@@ -211,7 +211,7 @@ SAMPLE_EVENTS = [
         "severity": "medium",
         "type": "network_port_scan",
         "details": {
-            "source_ip": "192.168.1.75",
+            "source_ip": "198.51.100.75",
             "scanned_ports": [21, 22, 23, 80, 443, 445, 3389, 8080],
             "scan_type": "TCP SYN Sweep",
             "mitre": "T1046"

@@ -49,7 +49,7 @@ const DEMO_EVENT_SUITE: Array<{
       confidence: 0.99,
       severity: "critical",
       mitre_technique: "T1190",
-      citations: ["T1190", "CWE-78"],
+      citations: ["T1190"],
       recommended_action: "Isolate target gateway interface and block originating IP 198.51.100.23 at border router.",
       requires_human_approval: true,
       provider: "deterministic-offline-rag"
@@ -61,7 +61,7 @@ const DEMO_EVENT_SUITE: Array<{
     severity: "high",
     type: "brute_force_suspected",
     details: {
-      source_ip: "192.168.1.189",
+      source_ip: "198.51.100.189",
       username_tried: "admin",
       password_tried: "[REDACTED_CREDENTIAL]",
       attempts_in_window: 8,

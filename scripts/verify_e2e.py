@@ -7,6 +7,7 @@ and security constraint.
 
 import asyncio
 import json
+import os
 import sys
 import time
 import uuid
@@ -15,11 +16,13 @@ from typing import Any
 import httpx
 import websockets
 
-API_URL = "http://127.0.0.1:8000"
-WS_URL = "ws://127.0.0.1:8000/stream"
-HONEYPOT_URL = "http://127.0.0.1:8081"
-DISCOVERY_URL = "http://127.0.0.1:8083"
-WEB_URL = "http://localhost:3000"
+API_URL = os.getenv("PROHORI_API_URL") or "http://127.0.0.1:8000"
+WS_URL = os.getenv("PROHORI_WS_URL") or "ws://127.0.0.1:8000/stream"
+HONEYPOT_URL = os.getenv("PROHORI_HONEYPOT_URL") or "http://127.0.0.1:8081"
+DISCOVERY_URL = os.getenv("PROHORI_DISCOVERY_URL") or "http://127.0.0.1:8083"
+WEB_URL = os.getenv("PROHORI_WEB_URL") or "http://127.0.0.1:3000"
+DEMO_ATTACKER_IP = os.getenv("PROHORI_DEMO_IP") or "198.51.100.189"
+PROHORI_API_KEY = os.getenv("PROHORI_API_KEY", "")
 
 results: list[dict[str, Any]] = []
 
@@ -34,7 +37,8 @@ async def run_e2e_verification():
     print("      Testing Full Defensive Cyber Architecture across 4 Ports")
     print("=" * 75 + "\n")
 
-    async with httpx.AsyncClient(timeout=10.0) as client:
+    default_headers = {"X-API-Key": PROHORI_API_KEY} if PROHORI_API_KEY else {}
+    async with httpx.AsyncClient(timeout=10.0, headers=default_headers) as client:
         # 1. API Health & Database Connection
         try:
             r = await client.get(f"{API_URL}/healthz")
@@ -62,7 +66,7 @@ async def run_e2e_verification():
                 "severity": "high",
                 "type": "brute_force_suspected",
                 "details": {
-                    "source_ip": "192.168.1.189",
+                    "source_ip": DEMO_ATTACKER_IP,
                     "username_tried": "admin",
                     "password_tried": "super_secret_password_123",
                     "authorization_token": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.dummy",
@@ -119,14 +123,14 @@ async def run_e2e_verification():
         try:
             # English query
             r_en = await client.post(f"{API_URL}/analyst/ask", json={
-                "question": "What is the primary attack pattern from IP 192.168.1.189?",
+                "question": f"What is the primary attack pattern from IP {DEMO_ATTACKER_IP}?",
                 "language": "en"
             })
             ans_en = r_en.json().get("answer", "")
             
             # Bangla query
             r_bn = await client.post(f"{API_URL}/analyst/ask", json={
-                "question": "আইপি 192.168.1.189 থেকে কী ধরনের আক্রমণ চালানো হয়েছে?",
+                "question": f"আইপি {DEMO_ATTACKER_IP} থেকে কী ধরনের আক্রমণ চালানো হয়েছে?",
                 "language": "bn"
             })
             ans_bn = r_bn.json().get("answer", "")
@@ -218,7 +222,7 @@ async def run_e2e_verification():
             r_approve = await client.post(f"{API_URL}/audit/approve", json={
                 "action_id": f"ACT-{uuid.uuid4().hex[:8]}",
                 "action_type": "FIREWALL_BLOCK_IP",
-                "target": "192.168.1.189",
+                "target": DEMO_ATTACKER_IP,
                 "operator_id": "SOC_LEAD_OPERATOR",
                 "notes": "E2E automated perimeter containment approval",
                 "incident_id": "INC-2026-0001"

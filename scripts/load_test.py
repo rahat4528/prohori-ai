@@ -28,26 +28,31 @@ def percentile(sorted_values: list[float], pct: float) -> float:
 
 
 async def run_benchmark(target_url: str | None = None) -> dict[str, Any]:
+    import os
+
     db_file: Path | None = None
+    api_key = os.getenv("PROHORI_API_KEY", "")
+    headers = {"X-API-Key": api_key} if api_key else {}
     if target_url:
-        client = AsyncClient(base_url=target_url, timeout=30.0)
+        client = AsyncClient(base_url=target_url, timeout=30.0, headers=headers)
     else:
         db_file = Path(tempfile.gettempdir()) / f"prohori_load_{int(time.time())}.db"
-        import os
-
         os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{db_file.as_posix()}"
+        if not api_key:
+            os.environ["DEMO_MODE"] = "true"
         root = Path(__file__).resolve().parent.parent
         sys.path.insert(0, str(root))
         sys.path.insert(0, str(root / "api"))
+        from api.app import main as api_main
         from api.app.database import Base, engine
-        from api.app.main import app
         from sensors.ratelimiter.limiter import default_limiter
 
+        api_main._ingest_limiter.reset()
         default_limiter.add_to_allowlist("127.0.0.1")
         default_limiter.add_to_allowlist("testclient")
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
-        client = AsyncClient(transport=ASGITransport(app=app), base_url="http://test", timeout=30.0)
+        client = AsyncClient(transport=ASGITransport(app=api_main.app), base_url="http://test", timeout=30.0, headers=headers)
 
     summary: dict[str, Any] = {}
     async with client:

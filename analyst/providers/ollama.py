@@ -48,14 +48,15 @@ class OllamaProvider(LLMProvider):
 
         timeout_cfg = httpx.Timeout(self.timeout, connect=1.0)
         try:
-            async with httpx.AsyncClient(timeout=timeout_cfg) as client:
+            # Local Ollama must never transit HTTP_PROXY / HTTPS_PROXY env vars
+            async with httpx.AsyncClient(timeout=timeout_cfg, trust_env=False) as client:
                 resp = await client.post(url, json=payload)
                 if resp.status_code != 200:
                     raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text}")
                 data = resp.json()
                 self._unreachable_until = 0.0
                 return data.get("response", "")
-        except (httpx.ConnectError, httpx.TimeoutException) as exc:
+        except (httpx.HTTPError, OSError) as exc:
             self._unreachable_until = time.monotonic() + 30.0
             raise ConnectionError(f"Ollama unreachable at {self.base_url}: {exc}") from exc
 

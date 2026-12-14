@@ -9,20 +9,22 @@ import time
 
 import httpx
 
-API_BASE = os.getenv("API_BASE") or os.getenv("EVENT_API_URL") or "http://127.0.0.1:8000"
+API_BASE = os.getenv("PROHORI_API_URL") or os.getenv("API_BASE") or os.getenv("EVENT_API_URL") or "http://127.0.0.1:8000"
+PROHORI_API_KEY = os.getenv("PROHORI_API_KEY", "")
 
 def run_benchmark():
     latencies = []
     print(f"[+] Benchmarking 20 live security events against {API_BASE}/events...")
     
-    with httpx.Client(timeout=10.0) as client:
+    base_headers = {"X-API-Key": PROHORI_API_KEY} if PROHORI_API_KEY else {}
+    with httpx.Client(timeout=10.0, headers=base_headers) as client:
         for i in range(1, 21):
             payload = {
                 "source": "honeypot" if i % 2 == 0 else "scanner",
                 "severity": "high" if i % 3 == 0 else "medium",
                 "type": f"benchmark_attack_{i}",
                 "details": {
-                    "source_ip": f"192.168.1.{i}",
+                    "source_ip": f"198.51.100.{i}",
                     "target_service": "ssh" if i % 2 == 0 else "http",
                     "payload_sample": f"attempt_{i}"
                 }

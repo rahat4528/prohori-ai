@@ -14,6 +14,7 @@ import httpx
 
 API_BASE = os.getenv("API_BASE") or os.getenv("EVENT_API_URL") or "http://127.0.0.1:8000"
 DISCOVERY_URL = os.getenv("DISCOVERY_URL") or "http://127.0.0.1:8083"
+DEMO_ATTACKER_IP = os.getenv("PROHORI_DEMO_IP") or "198.51.100.189"
 PROHORI_API_KEY = os.getenv("PROHORI_API_KEY")
 HEADERS = {"Content-Type": "application/json"}
 if PROHORI_API_KEY:
@@ -28,7 +29,7 @@ STAGED_CAMPAIGN = [
             "severity": "low",
             "type": "recon_probe",
             "details": {
-                "source_ip": "192.168.1.189",
+                "source_ip": DEMO_ATTACKER_IP,
                 "target_path": "/.env",
                 "user_agent": "Mozilla/5.0 (compatible; Nmap Scripting Engine)",
                 "simulated_surface": "decoy_path_trap"
@@ -43,7 +44,7 @@ STAGED_CAMPAIGN = [
             "severity": "medium",
             "type": "login_attempt",
             "details": {
-                "source_ip": "192.168.1.189",
+                "source_ip": DEMO_ATTACKER_IP,
                 "username_tried": "admin",
                 "password_tried": "admin123",
                 "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64)",
@@ -60,7 +61,7 @@ STAGED_CAMPAIGN = [
             "severity": "high",
             "type": "brute_force_suspected",
             "details": {
-                "source_ip": "192.168.1.189",
+                "source_ip": DEMO_ATTACKER_IP,
                 "username_tried": "admin",
                 "attempts_in_window": 7,
                 "window_seconds": 60,
@@ -77,7 +78,7 @@ STAGED_CAMPAIGN = [
             "severity": "medium",
             "type": "blocked_request",
             "details": {
-                "source_ip": "192.168.1.189",
+                "source_ip": DEMO_ATTACKER_IP,
                 "path": "/api/v1/auth",
                 "window": "10s",
                 "count": 28,
@@ -95,7 +96,7 @@ STAGED_CAMPAIGN = [
             "severity": "medium",
             "type": "cve_match",
             "details": {
-                "target_host": "192.168.1.189",
+                "target_host": DEMO_ATTACKER_IP,
                 "port": 22,
                 "service": "ssh",
                 "cve_id": "CVE-2023-38606",

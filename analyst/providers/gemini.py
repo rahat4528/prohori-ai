@@ -47,13 +47,16 @@ class GeminiProvider(LLMProvider):
             }
         }
 
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.post(self.endpoint, json=payload, headers=headers)
-            if resp.status_code != 200:
-                raise RuntimeError(f"Gemini API returned {resp.status_code}: {resp.text}")
-            data = resp.json()
-            candidates = data.get("candidates", [])
-            if not candidates:
-                return "No analysis candidate generated."
-            return candidates[0]["content"]["parts"][0]["text"]
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.post(self.endpoint, json=payload, headers=headers)
+                if resp.status_code != 200:
+                    raise RuntimeError(f"Gemini API returned {resp.status_code}: {resp.text}")
+                data = resp.json()
+                candidates = data.get("candidates", [])
+                if not candidates:
+                    return "No analysis candidate generated."
+                return candidates[0]["content"]["parts"][0]["text"]
+        except httpx.HTTPError as exc:
+            raise ConnectionError(f"Gemini API request error: {exc}") from exc
 

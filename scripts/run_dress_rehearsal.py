@@ -7,6 +7,7 @@ captures full-screen screenshots at each step, and executes recovery drills.
 
 import asyncio
 import json
+import os
 import sqlite3
 import time
 from pathlib import Path
@@ -18,13 +19,15 @@ from playwright.async_api import async_playwright
 ROOT = Path(__file__).resolve().parent.parent
 SCREENSHOT_DIR = ROOT / "docs" / "screenshots" / "demo_test"
 CHROME_PATH = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
-API_BASE = "http://127.0.0.1:8000"
-WEB_URL = "http://localhost:3000"
+API_BASE = os.getenv("PROHORI_API_URL") or "http://127.0.0.1:8000"
+WEB_URL = os.getenv("PROHORI_WEB_URL") or "http://127.0.0.1:3000"
+PROHORI_API_KEY = os.getenv("PROHORI_API_KEY", "")
 
 def reset_database():
     """Reset database to clean slate via API or SQLite direct."""
+    headers = {"X-API-Key": PROHORI_API_KEY} if PROHORI_API_KEY else {}
     try:
-        r = httpx.post(f"{API_BASE}/demo/reset", timeout=5.0)
+        r = httpx.post(f"{API_BASE}/demo/reset", headers=headers, timeout=5.0)
         if r.status_code == 200:
             return True
     except Exception:

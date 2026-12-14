@@ -44,10 +44,13 @@ class GroqProvider(LLMProvider):
             "max_tokens": 1024
         }
 
-        async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.post(self.endpoint, headers=headers, json=payload)
-            if resp.status_code != 200:
-                raise RuntimeError(f"Groq API returned {resp.status_code}: {resp.text}")
-            data = resp.json()
-            return data["choices"][0]["message"]["content"]
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                resp = await client.post(self.endpoint, headers=headers, json=payload)
+                if resp.status_code != 200:
+                    raise RuntimeError(f"Groq API returned {resp.status_code}: {resp.text}")
+                data = resp.json()
+                return data["choices"][0]["message"]["content"]
+        except httpx.HTTPError as exc:
+            raise ConnectionError(f"Groq API request error: {exc}") from exc
 

@@ -17,7 +17,7 @@ TEST_EVENT = {
     "severity": "high",
     "type": "login_attempt_burst",
     "details": {
-        "source_ip": "192.168.1.189",
+        "source_ip": "198.51.100.189",
         "attempts": 45,
         "target": "SSH service",
         "user_agent": "paramiko"

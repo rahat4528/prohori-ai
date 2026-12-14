@@ -1,4 +1,4 @@
-FROM python:3.11-slim
+FROM python:3.11.11-slim-bookworm
 
 WORKDIR /app
 
@@ -16,6 +16,12 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY sensors/__init__.py ./sensors/__init__.py
 COPY sensors/ip_utils.py ./sensors/ip_utils.py
 COPY sensors/ratelimiter/ ./sensors/ratelimiter/
+
+RUN groupadd -r appuser \
+    && useradd -r -g appuser -m -d /app appuser \
+    && chown -R appuser:appuser /app
+
+USER appuser
 
 EXPOSE 8082
 

@@ -2,9 +2,10 @@
 FastAPI Routes for Data Sovereignty, Local LLM Mode, and Immutable Audit Log
 """
 
+import ipaddress
 import os
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
@@ -21,6 +22,7 @@ from ..auth import verify_api_key
 from ..connection_mgr import ws_manager
 from ..database import get_db
 from ..db_models import BlockedIPRecord, IncidentRecord
+from ..network_discovery import is_lan_scan_enabled
 
 if TYPE_CHECKING:
     from sensors.ratelimiter.limiter import SlidingWindowRateLimiter
@@ -34,12 +36,30 @@ except ImportError:
 
 router = APIRouter(tags=["Data Sovereignty & Audit"])
 
+AllowedActionType = Literal[
+    "FIREWALL_BLOCK_IP",
+    "PERIMETER_FIREWALL_DROP",
+    "RATE_LIMIT_DENY",
+    "THROTTLE_RATE_LIMIT",
+    "ROTATE_DECEPTION_DECOY",
+    "QUARANTINE_HOST",
+    "DROP",
+]
+
+
+def _parse_ip_target(raw_target: str) -> str | None:
+    """Strictly validate target as a literal IPv4/IPv6 address (returns normalized IP or None)."""
+    try:
+        return str(ipaddress.ip_address(raw_target.strip()))
+    except ValueError:
+        return None
+
 
 class ApproveActionRequest(BaseModel):
     action_id: str = Field(..., min_length=1, max_length=100, description="Action ID to approve")
     target: str = Field(..., min_length=1, max_length=200, description="Target IP or resource")
-    action_type: str = Field(..., min_length=1, max_length=100, description="Action classification (e.g. FIREWALL_BLOCK_IP)")
-    operator_id: str = Field(default="admin-operator-01", min_length=1, max_length=100, description="Authorizing human analyst ID")
+    action_type: AllowedActionType = Field(..., description="Validated defensive action classification")
+    operator_id: str = Field(default="operator", min_length=1, max_length=100, description="Optional client label (overridden by verified principal)")
     ttl_seconds: int | None = Field(default=3600, ge=60, le=2592000, description="Optional block duration in seconds (default 1h)")
 
 
@@ -89,21 +109,26 @@ async def approve_countermeasure(
     payload: ApproveActionRequest,
     request: Request,
     db: AsyncSession = Depends(get_db),
-    _: None = Depends(verify_api_key),
+    operator_principal: str = Depends(verify_api_key),
 ):
-    """Approve and record a defensive countermeasure into the immutable audit trail.
+    """Approve and record a defensive countermeasure into the audit trail.
 
-    Strictly satisfies Human-in-the-Loop judging criteria.
-    Dynamically enforces containment at the active API Abuse Guard denylist.
+    Validates IP targets with ipaddress, enforces containment honestly if the rate limiter is active,
+    and binds the recorded operator identity strictly to the authenticated principal.
     """
     caller_ip = extract_client_ip(request, default_host="127.0.0.1")
-    target = payload.target.strip()
+    raw_target = payload.target.strip()
+    validated_ip = _parse_ip_target(raw_target)
+    target = validated_ip or raw_target
+
     if (
         default_limiter
-        and target in default_limiter.allowlist
+        and validated_ip
+        and default_limiter.is_allowlisted(validated_ip)
     ) or (
-        target == caller_ip
-        and target not in ("testclient",)
+        validated_ip
+        and validated_ip == caller_ip
+        and caller_ip not in ("testclient",)
         and os.getenv("ALLOW_SELF_BLOCK", "false").lower() != "true"
     ):
         raise HTTPException(
@@ -111,48 +136,48 @@ async def approve_countermeasure(
             detail=f"Safety refusal: cannot block protected operator/allowlisted IP '{target}'."
         )
 
-    # Enforce active perimeter block if action targets an IP
-    enforcement_status = "APPROVED_AND_ENFORCED"
-    is_ip_target = bool(target and ("." in target or ":" in target))
     expires_at_dt: datetime | None = (
         datetime.now(UTC) + timedelta(seconds=payload.ttl_seconds)
         if payload.ttl_seconds
         else None
     )
 
-    if default_limiter and is_ip_target:
-        added = default_limiter.add_to_denylist(target, ttl_seconds=payload.ttl_seconds)
+    enforced = False
+    if validated_ip and default_limiter is not None:
+        added = default_limiter.add_to_denylist(validated_ip, ttl_seconds=payload.ttl_seconds)
         if not added:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Safety refusal: target '{target}' is in protected allowlist."
             )
+        enforced = True
 
-    if is_ip_target:
-        existing_block = await db.get(BlockedIPRecord, target)
+    enforcement_decision = "APPROVED_AND_ENFORCED" if enforced else "APPROVED_NOT_ENFORCED"
+    enforcement_label = "ACTIVE_DENYLIST_UPDATED" if enforced else "APPROVED_NOT_ENFORCED"
+
+    if validated_ip:
+        existing_block = await db.get(BlockedIPRecord, validated_ip)
         if existing_block:
             existing_block.reason = payload.action_type
             existing_block.action_id = payload.action_id
-            existing_block.operator_id = payload.operator_id
+            existing_block.operator_id = operator_principal
             existing_block.expires_at = expires_at_dt
             existing_block.active = True
             existing_block.created_at = datetime.now(UTC)
         else:
             db.add(
                 BlockedIPRecord(
-                    ip=target,
+                    ip=validated_ip,
                     reason=payload.action_type,
                     action_id=payload.action_id,
-                    operator_id=payload.operator_id,
+                    operator_id=operator_principal,
                     expires_at=expires_at_dt,
                     active=True,
                 )
             )
 
-    # Transition all matching active incidents for this IP to CONTAINED safely
-    if is_ip_target:
         inc_stmt = select(IncidentRecord).where(
-            IncidentRecord.source_ip == target,
+            IncidentRecord.source_ip == validated_ip,
             IncidentRecord.status == "ACTIVE",
         )
         inc_res = await db.execute(inc_stmt)
@@ -162,18 +187,18 @@ async def approve_countermeasure(
     entry = await record_audit_entry(
         session=db,
         action_type="COUNTERMEASURE_APPROVED",
-        actor=f"HUMAN_OPERATOR ({payload.operator_id})",
+        actor=f"HUMAN_OPERATOR ({operator_principal})",
         model_used="HUMAN_IN_THE_LOOP",
         verdict={
             "action_id": payload.action_id,
             "target": target,
             "action_type": payload.action_type,
-            "decision": enforcement_status,
-            "enforcement_policy": "PERIMETER_FIREWALL_DROP",
+            "decision": enforcement_decision,
+            "enforcement_policy": "PERIMETER_FIREWALL_DROP" if enforced else "NO_LOCAL_LIMITER_ATTACHED",
             "expires_at": expires_at_dt.isoformat() if expires_at_dt else None,
         },
         human_approved=True,
-        operator_id=payload.operator_id,
+        operator_id=operator_principal,
         commit=False,
     )
     await db.commit()
@@ -183,7 +208,7 @@ async def approve_countermeasure(
         await ws_manager.broadcast({
             "type": "denylist_updated",
             "ip": target,
-            "action": "blocked",
+            "action": "blocked" if enforced else "approved_not_enforced",
             "expires_at": expires_at_dt.isoformat() if expires_at_dt else None,
         })
     except Exception:
@@ -195,9 +220,14 @@ async def approve_countermeasure(
         "timestamp": entry.ts.isoformat(),
         "action_id": payload.action_id,
         "target": target,
+        "operator_id": operator_principal,
         "expires_at": expires_at_dt.isoformat() if expires_at_dt else None,
-        "enforcement": "ACTIVE_DENYLIST_UPDATED",
-        "message": f"Countermeasure {payload.action_id} approved by {payload.operator_id}. IP {target} placed in active denylist."
+        "enforcement": enforcement_label,
+        "message": (
+            f"Countermeasure {payload.action_id} approved by {operator_principal}. IP {target} placed in active denylist."
+            if enforced
+            else f"Countermeasure {payload.action_id} logged by {operator_principal}, but not enforced in local limiter (non-IP target or limiter unavailable)."
+        ),
     }
 
 
@@ -261,6 +291,7 @@ async def sovereignty_status(_: str = Depends(verify_api_key)):
         "cloud_egress_blocked": SOVEREIGNTY_STATE["cloud_egress_blocked"],
         "pii_redaction_enforced": SOVEREIGNTY_STATE["pii_redaction_enforced"],
         "active_llm_backend": provider_name,
+        "lan_active_scan_enabled": is_lan_scan_enabled(),
         "compliance_notes": "Security telemetry never leaves local host in sovereignty mode."
     }
 

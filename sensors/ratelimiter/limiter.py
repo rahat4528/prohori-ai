@@ -36,6 +36,7 @@ class SlidingWindowRateLimiter:
         repeat_offender_threshold: int = 2,
         max_tracked_ips: int = 10000,
         nat_multiplier: int = 3,
+        offense_ttl_seconds: int = 3600,
     ):
         self.window_seconds = window_seconds
         self.max_requests = max_requests
@@ -45,6 +46,7 @@ class SlidingWindowRateLimiter:
         self.repeat_offender_threshold = repeat_offender_threshold
         self.max_tracked_ips = max_tracked_ips
         self.nat_multiplier = max(1, nat_multiplier)
+        self.offense_ttl_seconds = max(1, offense_ttl_seconds)
 
         # Sets & CIDR networks for explicit access control
         self.allowlist: set[str] = set()
@@ -60,8 +62,9 @@ class SlidingWindowRateLimiter:
         self.requests: dict[str, list[float]] = defaultdict(list)
         # ip -> unix timestamp until which IP is blocked
         self.blocks: dict[str, float] = {}
-        # ip -> count of times blocked (for escalation)
+        # ip -> count of times blocked (for escalation) & timestamp of last offense
         self.offense_count: dict[str, int] = defaultdict(int)
+        self.offense_last_seen: dict[str, float] = {}
         self._eval_ops = 0
 
     def _load_env_lists(self) -> None:
@@ -97,14 +100,25 @@ class SlidingWindowRateLimiter:
         stale_ips = [ip for ip, ts_list in self.requests.items() if not ts_list or ts_list[-1] < cutoff]
         for ip in stale_ips:
             self.requests.pop(ip, None)
-            if ip not in self.blocks:
-                self.offense_count.pop(ip, None)
 
-        # Enforce hard memory bound on tracked IPs
+        # Prune offense history strictly by its own independent TTL (not request-window decay)
+        stale_offenses = [
+            ip
+            for ip, last_ts in self.offense_last_seen.items()
+            if ip not in self.blocks and (now - last_ts) >= self.offense_ttl_seconds
+        ]
+        for ip in stale_offenses:
+            self.offense_last_seen.pop(ip, None)
+            self.offense_count.pop(ip, None)
+
+        # Enforce hard memory bound on tracked IPs without destroying active offense history unnecessarily
         while len(self.requests) > self.max_tracked_ips:
             oldest_ip = next(iter(self.requests))
             self.requests.pop(oldest_ip, None)
-            self.offense_count.pop(oldest_ip, None)
+        while len(self.offense_count) > self.max_tracked_ips:
+            oldest_offender = next(iter(self.offense_count))
+            self.offense_count.pop(oldest_offender, None)
+            self.offense_last_seen.pop(oldest_offender, None)
 
     def is_allowlisted(self, ip: str) -> bool:
         """Check literal allowlist set and configured CIDR networks."""
@@ -237,6 +251,7 @@ class SlidingWindowRateLimiter:
         # Check if limit exceeded
         if count > effective_limit:
             self.offense_count[ip] += 1
+            self.offense_last_seen[ip] = now
             offenses = self.offense_count[ip]
 
             if offenses >= self.repeat_offender_threshold:
@@ -287,6 +302,7 @@ class SlidingWindowRateLimiter:
         self.requests.clear()
         self.blocks.clear()
         self.offense_count.clear()
+        self.offense_last_seen.clear()
         self.allowlist.clear()
         self.allowlist_networks.clear()
         self._denylist_expiries.clear()
@@ -294,12 +310,18 @@ class SlidingWindowRateLimiter:
         self._eval_ops = 0
 
 
+def build_configured_limiter(*, default_max_requests: int = 60) -> SlidingWindowRateLimiter:
+    """Construct a unified SlidingWindowRateLimiter configured via shared environment variables."""
+    return SlidingWindowRateLimiter(
+        window_seconds=int(os.getenv("RATE_LIMIT_WINDOW_SEC", "10")),
+        max_requests=int(os.getenv("RATE_LIMIT_MAX_REQUESTS", str(default_max_requests))),
+        temp_block_seconds=int(os.getenv("TEMP_BLOCK_SEC", "30")),
+        extended_block_seconds=int(os.getenv("EXTENDED_BLOCK_SEC", "180")),
+        offense_ttl_seconds=int(os.getenv("RATE_LIMIT_OFFENSE_TTL_SEC", "3600")),
+    )
+
+
 # Default singleton instance used across API middleware and countermeasure enforcement
-default_limiter = SlidingWindowRateLimiter(
-    window_seconds=10,
-    max_requests=60,
-    temp_block_seconds=30,
-    extended_block_seconds=180
-)
+default_limiter = build_configured_limiter(default_max_requests=60)
 
 

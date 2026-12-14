@@ -76,53 +76,99 @@ class TargetAllowlistGuard:
             except Exception as e:
                 logger.warning(f"Error parsing allowlist entry '{item}': {e}")
 
-    def is_allowed(self, target: str) -> bool:
-        """Evaluate if target host/IP is strictly within configured defensive allowlist."""
+    def resolve_and_verify(self, target: str) -> str:
+        """Resolve and strictly verify target host/IP against allowlist (fails closed on DNS error).
+
+        Returns the verified normalized IP address so callers connect directly to the validated IP
+        and avoid DNS-rebinding TOCTOU races.
+        """
         cleaned = target.strip().lower()
         if cleaned.startswith("[") and cleaned.endswith("]"):
             cleaned = cleaned[1:-1]
 
         if not cleaned or len(cleaned) > 255 or not SAFE_HOST_PATTERN.fullmatch(cleaned):
-            return False
+            raise TargetNotAllowlistedError(
+                f"SECURITY BOUNDARY VIOLATION: Refused non-allowlisted target '{target}'."
+            )
 
         if cleaned in BLOCKED_METADATA_HOSTS:
-            return False
+            raise TargetNotAllowlistedError(
+                f"SECURITY BOUNDARY VIOLATION: Refused blocked metadata target '{target}'."
+            )
 
-        # Check IP address / CIDR (including IPv4-mapped IPv6 unwrapping)
+        # Literal IP address / CIDR verification (including IPv4-mapped IPv6 unwrapping)
         try:
             target_ip = _unwrap_ip(ipaddress.ip_address(cleaned))
             if _is_blocked_metadata_ip(target_ip):
-                return False
-            return any(target_ip in net for net in self.allowed_networks)
+                raise TargetNotAllowlistedError(
+                    f"SECURITY BOUNDARY VIOLATION: Refused metadata/link-local IP '{target}'."
+                )
+            if any(target_ip in net for net in self.allowed_networks):
+                return str(target_ip)
+            raise TargetNotAllowlistedError(
+                f"SECURITY BOUNDARY VIOLATION: Refused off-list IP target '{target}'."
+            )
         except ValueError:
             pass
 
-        # Hostname match: verify exact host entry and prevent DNS rebinding to metadata/off-list IPs
-        if cleaned in self.allowed_hosts:
-            try:
-                addr_info = socket.getaddrinfo(cleaned, None, proto=socket.IPPROTO_TCP)
-                resolved_ips = {str(entry[4][0]).split("%")[0] for entry in addr_info if entry[4]}
-                for raw_ip in resolved_ips:
-                    resolved = _unwrap_ip(ipaddress.ip_address(raw_ip))
-                    if _is_blocked_metadata_ip(resolved):
-                        return False
-                    if cleaned == "localhost" and resolved.is_loopback:
-                        continue
-                    if not any(resolved in net for net in self.allowed_networks):
-                        return False
-            except socket.gaierror:
-                # Non-DNS internal container aliases ("api", "db", mock hostnames) pass exact allowlist
-                pass
+        # Hostname match: exact allowlist membership + mandatory DNS resolution (fail closed)
+        if cleaned not in self.allowed_hosts:
+            raise TargetNotAllowlistedError(
+                f"SECURITY BOUNDARY VIOLATION: Refused non-allowlisted host '{target}'."
+            )
+
+        try:
+            addr_info = socket.getaddrinfo(cleaned, None, proto=socket.IPPROTO_TCP)
+        except socket.gaierror as exc:
+            raise TargetNotAllowlistedError(
+                f"SECURITY BOUNDARY VIOLATION: DNS resolution failed for allowlisted host '{target}' (fail-closed)."
+            ) from exc
+
+        resolved_ips = [str(entry[4][0]).split("%")[0] for entry in addr_info if entry[4]]
+        if not resolved_ips:
+            raise TargetNotAllowlistedError(
+                f"SECURITY BOUNDARY VIOLATION: No routable addresses resolved for '{target}'."
+            )
+
+        verified_ipv4: list[str] = []
+        verified_any: list[str] = []
+        for raw_ip in resolved_ips:
+            resolved = _unwrap_ip(ipaddress.ip_address(raw_ip))
+            if _is_blocked_metadata_ip(resolved):
+                raise TargetNotAllowlistedError(
+                    f"SECURITY BOUNDARY VIOLATION: Host '{target}' resolved to blocked address '{resolved}'."
+                )
+            is_permitted = (
+                (cleaned == "localhost" and resolved.is_loopback)
+                or any(resolved in net for net in self.allowed_networks)
+            )
+            if not is_permitted:
+                raise TargetNotAllowlistedError(
+                    f"SECURITY BOUNDARY VIOLATION: Host '{target}' resolved to off-list address '{resolved}'."
+                )
+            ip_str = str(resolved)
+            verified_any.append(ip_str)
+            if isinstance(resolved, ipaddress.IPv4Address):
+                verified_ipv4.append(ip_str)
+
+        return verified_ipv4[0] if verified_ipv4 else verified_any[0]
+
+    def is_allowed(self, target: str) -> bool:
+        """Evaluate if target host/IP is strictly within configured defensive allowlist."""
+        try:
+            self.resolve_and_verify(target)
             return True
+        except TargetNotAllowlistedError:
+            return False
 
-        return False
-
-    def verify_or_raise(self, target: str) -> None:
-        """Enforces allowlist. Raises TargetNotAllowlistedError if off-list."""
-        if not self.is_allowed(target):
-            audit_msg = f"SECURITY BOUNDARY VIOLATION: Refused scan against non-allowlisted target '{target}'."
+    def verify_or_raise(self, target: str) -> str:
+        """Enforces allowlist. Raises TargetNotAllowlistedError if off-list and returns verified IP."""
+        try:
+            return self.resolve_and_verify(target)
+        except TargetNotAllowlistedError as exc:
+            audit_msg = str(exc)
             logger.error(audit_msg)
-            raise TargetNotAllowlistedError(audit_msg)
+            raise
 
 
 allowlist_guard = TargetAllowlistGuard()

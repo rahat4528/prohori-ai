@@ -782,7 +782,9 @@ async def _probe_single_security_port(ip: str, port: int, timeout: float = 0.22)
             "protocol": "tcp",
             "service": service_name,
             "risk": port_risk,
-            "banner": banner or f"{service_name}_active",
+            "banner": banner or "no banner observed",
+            "banner_observed": bool(banner),
+            "confidence": "banner_confirmed" if banner else "inferred_from_port",
             "reason_en": reason_en,
             "reason_bn": reason_bn,
             "reference_id": ref_id,
@@ -1044,21 +1046,28 @@ def assess_device_security(
     return enriched
 
 
-async def discover_lan_endpoints() -> list[dict[str, Any]]:
+def is_lan_scan_enabled() -> bool:
+    """Active LAN port scanning is opt-in (ENABLE_LAN_SCAN=true); passive ARP listing runs by default."""
+    return os.getenv("ENABLE_LAN_SCAN", "false").strip().lower() in ("1", "true", "yes")
+
+
+async def discover_lan_endpoints(active_port_scan: bool | None = None) -> list[dict[str, Any]]:
     """
-    Perform a complete, non-blocking LAN discovery and security risk inspection pass.
-    Refreshes ARP cache, probes safe LAN service ports, matches banners against local CVEs,
-    resolves hostnames concurrently off-loop, and computes initial risk profiles.
+    Perform non-blocking LAN discovery and optional opt-in port/CVE risk inspection.
+    When active_port_scan is False (default background behavior), avoids port probing LAN peers
+    and uses passive OS ARP cache + offline OUI lookup unless operator runs explicit scan or sets ENABLE_LAN_SCAN=true.
     """
+    run_active = is_lan_scan_enabled() if active_port_scan is None else active_port_scan
     local_info = await asyncio.to_thread(get_host_device_info)
     local_ip = local_info["ip"]
     gateway_ip = await asyncio.to_thread(get_default_gateway_ip)
 
-    # Step 1: Rapid subnet sweep to prompt ARP population
-    try:
-        await sweep_local_subnet()
-    except Exception as e:
-        logger.debug(f"Subnet sweep error: {e}")
+    if run_active:
+        # Step 1: Rapid subnet sweep to prompt ARP population (opt-in active mode only)
+        try:
+            await sweep_local_subnet()
+        except Exception as e:
+            logger.debug(f"Subnet sweep error: {e}")
 
     # Step 2: Read OS ARP table off the event loop
     arp_entries = await asyncio.to_thread(parse_system_arp_table)
@@ -1072,17 +1081,20 @@ async def discover_lan_endpoints() -> list[dict[str, Any]]:
             seen_ips.add(ip)
             unique_entries.append(entry)
 
-    # Cap active port/hostname probes cleanly so scans always finish quickly (<1.5s)
-    probe_targets = unique_entries[:24]
+    probe_targets = unique_entries[:24] if run_active else []
     hostnames_task = asyncio.gather(*[_resolve_hostname_async(entry["ip"]) for entry in unique_entries])
-    host_ports_task = inspect_host_ports(local_ip)
-    lan_ports_task = asyncio.gather(*[inspect_host_ports(entry["ip"]) for entry in probe_targets])
-
-    hostnames, host_open_ports, lan_ports_list = await asyncio.gather(
-        hostnames_task,
-        host_ports_task,
-        lan_ports_task,
-    )
+    if run_active:
+        host_ports_task = inspect_host_ports(local_ip)
+        lan_ports_task = asyncio.gather(*[inspect_host_ports(entry["ip"]) for entry in probe_targets])
+        hostnames, host_open_ports, lan_ports_list = await asyncio.gather(
+            hostnames_task,
+            host_ports_task,
+            lan_ports_task,
+        )
+    else:
+        hostnames = await hostnames_task
+        host_open_ports = []
+        lan_ports_list = []
 
     # Include the Host Server machine with live inspected ports + risk profile
     discovered.append(

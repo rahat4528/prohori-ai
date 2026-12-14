@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import Boolean, DateTime, Index, Integer, String
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Index, Integer, String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -76,6 +76,10 @@ class EventRecord(Base):
     analyst: Mapped[dict[str, Any] | None] = mapped_column(CompatibleJSON(), nullable=True)
 
     __table_args__ = (
+        CheckConstraint(
+            "severity IN ('info', 'low', 'medium', 'high', 'critical')",
+            name="ck_events_severity_valid",
+        ),
         Index("ix_events_source_severity", "source", "severity"),
         Index("ix_events_ts_severity", "ts", "severity"),
     )
@@ -101,6 +105,14 @@ class IncidentRecord(Base):
     metadata_json: Mapped[dict[str, Any] | None] = mapped_column(CompatibleJSON(), nullable=True, default=dict)
 
     __table_args__ = (
+        CheckConstraint(
+            "severity IN ('info', 'low', 'medium', 'high', 'critical')",
+            name="ck_incidents_severity_valid",
+        ),
+        CheckConstraint(
+            "status IN ('ACTIVE', 'CONTAINED', 'RESOLVED')",
+            name="ck_incidents_status_valid",
+        ),
         Index("ix_incidents_ip_status", "source_ip", "status"),
         Index("ix_incidents_severity_status", "severity", "status"),
     )

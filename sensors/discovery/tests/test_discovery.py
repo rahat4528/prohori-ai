@@ -106,3 +106,77 @@ def test_default_allowlist_restricts_lan_unless_configured(monkeypatch):
     assert default_guard.is_allowed("192.168.1.50") is False
     assert default_guard.is_allowed("10.0.0.1") is False
 
+
+def test_guard_fails_closed_on_dns_error(monkeypatch):
+    """P1-8: Unresolvable allowlisted hostnames fail closed instead of bypassing checks."""
+    import socket
+
+    def _fail_dns(*args, **kwargs):
+        raise socket.gaierror("DNS lookup failed")
+
+    monkeypatch.setattr(socket, "getaddrinfo", _fail_dns)
+    guard = TargetAllowlistGuard(allowed_targets=["api", "127.0.0.1"])
+    assert guard.is_allowed("api") is False
+    with pytest.raises(TargetNotAllowlistedError):
+        guard.verify_or_raise("api")
+
+
+def test_cve_matcher_strict_version_and_no_fabricated_findings():
+    """P1-9: Require strict versioned banners and label heuristics possible_unverified."""
+    matcher = CVEMatcher()
+    assert matcher.match_banner("", service="ssh", port=22) == []
+    assert matcher.match_banner("no banner observed", service="ssh", port=22) == []
+    # Random digit in IP/string without OpenSSH prefix must NOT false-positive on Terrapin
+    assert matcher.match_banner("Server ready 8.0", service="ssh", port=22) == []
+    matches = matcher.match_banner("SSH-2.0-OpenSSH_8.9p1 Ubuntu", service="ssh", port=22)
+    assert len(matches) == 1
+    assert matches[0]["cve_id"] == "CVE-2023-38606"
+    assert matches[0]["confidence"] == "possible_unverified"
+    assert matches[0]["verification_status"] == "banner_heuristic_only"
+
+
+@pytest.mark.asyncio
+async def test_scan_single_port_honest_banner_and_tls_443_skip(monkeypatch):
+    """P1-9: Never fabricate '<service>_active' banners and avoid plaintext HEAD probes on port 443."""
+    import asyncio
+
+    from sensors.discovery import scanner
+
+    written_payloads: list[bytes] = []
+
+    class _FakeReader:
+        async def read(self, _n: int) -> bytes:
+            return b""
+
+    class _FakeWriter:
+        def write(self, data: bytes) -> None:
+            written_payloads.append(data)
+
+        async def drain(self) -> None:
+            return None
+
+        def close(self) -> None:
+            return None
+
+        async def wait_closed(self) -> None:
+            return None
+
+    async def _fake_open_conn(host: str, port: int):
+        assert host == "127.0.0.1"
+        return _FakeReader(), _FakeWriter()
+
+    monkeypatch.setattr(asyncio, "open_connection", _fake_open_conn)
+    res_80 = await scanner.scan_single_port("127.0.0.1", 80, connect_host="127.0.0.1")
+    assert res_80 is not None
+    assert res_80["banner"] == "no banner observed"
+    assert res_80["banner_observed"] is False
+    assert res_80["confidence"] == "inferred_from_port"
+    assert any(b"HEAD /" in p for p in written_payloads)
+
+    written_payloads.clear()
+    res_443 = await scanner.scan_single_port("127.0.0.1", 443, connect_host="127.0.0.1")
+    assert res_443 is not None
+    assert written_payloads == []
+    assert res_443["banner"] == "no banner observed"
+
+

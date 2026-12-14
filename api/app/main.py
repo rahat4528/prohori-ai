@@ -44,6 +44,7 @@ from analyst.redaction import redact_data, redact_string
 from knowledge.retriever import kb_retriever
 from sensors.ip_utils import extract_client_ip, is_trusted_https_request
 
+from . import database
 from .audit import record_audit_entry
 from .auth import (
     ensure_auth_configured,
@@ -54,7 +55,7 @@ from .auth import (
 )
 from .config import settings
 from .connection_mgr import ws_manager
-from .database import AsyncSessionLocal, check_db_health, get_db, init_db
+from .database import check_db_health, get_db, init_db
 from .db_models import BlockedIPRecord, EventRecord, IncidentRecord
 from .models import (
     ConnectedDeviceListResponse,
@@ -65,7 +66,15 @@ from .models import (
     EventSeverity,
     EventSource,
 )
-from .routes.analyst import router as analyst_router
+from .network_discovery import is_lan_scan_enabled
+from .routes.analyst import (
+    correlate_and_persist_incidents,
+    normalize_severity,
+    safe_event_from_record,
+)
+from .routes.analyst import (
+    router as analyst_router,
+)
 from .routes.auth import router as auth_router
 from .routes.docs import router as docs_router
 from .routes.sovereignty import router as sovereignty_router
@@ -117,7 +126,7 @@ async def _restore_persisted_denylist() -> None:
         return
     try:
         now = datetime.now(UTC)
-        async with AsyncSessionLocal() as session:
+        async with database.AsyncSessionLocal() as session:
             stmt = select(BlockedIPRecord).where(BlockedIPRecord.active.is_(True))
             res = await session.execute(stmt)
             rows = res.scalars().all()
@@ -145,7 +154,7 @@ async def _prune_excess_events() -> None:
     if max_events <= 0:
         return
     try:
-        async with AsyncSessionLocal() as session:
+        async with database.AsyncSessionLocal() as session:
             total = (await session.execute(select(func.count(EventRecord.id)))).scalar_one()
             excess = total - max_events
             if excess > 0:
@@ -189,9 +198,12 @@ async def lifespan(app: FastAPI):
     async def background_lan_monitor():
         try:
             await asyncio.sleep(1)
-            async with AsyncSessionLocal() as session:
+            async with database.AsyncSessionLocal() as session:
                 await _refresh_device_security_intel(session)
-            await ws_manager.scan_and_refresh_lan(broadcast_after=False)
+            await ws_manager.scan_and_refresh_lan(
+                broadcast_after=False,
+                active_port_scan=is_lan_scan_enabled(),
+            )
         except Exception as e:
             logger.debug(f"Initial LAN discovery scan error: {e}")
 
@@ -199,9 +211,12 @@ async def lifespan(app: FastAPI):
         while True:
             try:
                 await asyncio.sleep(25)
-                async with AsyncSessionLocal() as session:
+                async with database.AsyncSessionLocal() as session:
                     await _refresh_device_security_intel(session)
-                await ws_manager.scan_and_refresh_lan(broadcast_after=True)
+                await ws_manager.scan_and_refresh_lan(
+                    broadcast_after=True,
+                    active_port_scan=is_lan_scan_enabled(),
+                )
                 cycle += 1
                 if cycle % 10 == 0:
                     await _prune_excess_events()
@@ -320,12 +335,15 @@ async def on_rate_limit_block(event_data: dict):
         try:
             triage_res = await deterministic_triage_agent.triage_event(raw_event)
             triage_res["recommendations"] = response_advisor.recommend_actions(raw_event)
-            sev_val = triage_res.get("severity") or event_data["severity"]
+            sev_val = normalize_severity(
+                triage_res.get("severity") or event_data["severity"],
+                fallback=str(event_data.get("severity", "medium")),
+            )
         except Exception:
             triage_res = None
-            sev_val = event_data["severity"]
+            sev_val = normalize_severity(event_data.get("severity"), fallback="medium")
 
-        async with AsyncSessionLocal() as session:
+        async with database.AsyncSessionLocal() as session:
             record = EventRecord(
                 source=event_data["source"],
                 severity=sev_val,
@@ -354,15 +372,11 @@ async def on_rate_limit_block(event_data: dict):
             await session.commit()
             await session.refresh(record)
 
-            event_out = Event(
-                id=record.id,
-                ts=record.ts,
-                source=EventSource(record.source),
-                severity=EventSeverity(record.severity),
-                type=record.type,
-                details=record.details or {},
-                analyst=record.analyst,
-            )
+            event_out = safe_event_from_record(record)
+            try:
+                await correlate_and_persist_incidents(session)
+            except Exception as corr_err:
+                logger.warning(f"Incident correlation failed on rate-limit event: {corr_err}")
             await ws_manager.broadcast({
                 "type": "new_event",
                 "event": event_out.model_dump(mode="json")
@@ -451,7 +465,7 @@ async def upgrade_event_with_llm(event_id: UUID | str, raw_event_dict: dict[str,
         recommendations = response_advisor.recommend_actions(raw_event_dict)
         llm_result["recommendations"] = recommendations
 
-        async with AsyncSessionLocal() as session:
+        async with database.AsyncSessionLocal() as session:
             stmt = select(EventRecord).where(EventRecord.id == event_id)
             res = await session.execute(stmt)
             record = res.scalar_one_or_none()
@@ -460,7 +474,7 @@ async def upgrade_event_with_llm(event_id: UUID | str, raw_event_dict: dict[str,
 
             record.analyst = llm_result
             if llm_result.get("severity"):
-                record.severity = llm_result["severity"]
+                record.severity = normalize_severity(llm_result["severity"], fallback=record.severity)
 
             await session.commit()
             await session.refresh(record)
@@ -484,15 +498,7 @@ async def upgrade_event_with_llm(event_id: UUID | str, raw_event_dict: dict[str,
             except Exception as audit_err:
                 logger.warning(f"Failed to record audit entry on LLM upgrade: {audit_err}")
 
-            event_out = Event(
-                id=record.id,
-                ts=record.ts,
-                source=EventSource(record.source),
-                severity=EventSeverity(record.severity),
-                type=record.type,
-                details=record.details or {},
-                analyst=record.analyst
-            )
+            event_out = safe_event_from_record(record)
             await ws_manager.broadcast({
                 "type": "event_enriched",
                 "event": event_out.model_dump(mode="json")
@@ -523,15 +529,7 @@ async def ingest_event(
         if cached_idem:
             existing_idem = await db.get(EventRecord, cached_idem[0])
             if existing_idem:
-                return Event(
-                    id=existing_idem.id,
-                    ts=existing_idem.ts,
-                    source=EventSource(existing_idem.source),
-                    severity=EventSeverity(existing_idem.severity),
-                    type=existing_idem.type,
-                    details=existing_idem.details or {},
-                    analyst=existing_idem.analyst,
-                )
+                return safe_event_from_record(existing_idem)
 
     analyst_payload: dict[str, Any] | None = None
     severity_val = event_in.severity.value
@@ -568,15 +566,11 @@ async def ingest_event(
                     _recent_fingerprints[fingerprint] = (prev_record.id, now_mono)
                     if clean_idem:
                         _recent_idempotency_keys[clean_idem] = (prev_record.id, now_mono)
-                    dedup_out = Event(
-                        id=prev_record.id,
-                        ts=prev_record.ts,
-                        source=EventSource(prev_record.source),
-                        severity=EventSeverity(prev_record.severity),
-                        type=prev_record.type,
-                        details=prev_record.details or {},
-                        analyst=prev_record.analyst,
-                    )
+                    dedup_out = safe_event_from_record(prev_record)
+                    try:
+                        await correlate_and_persist_incidents(db)
+                    except Exception as corr_err:
+                        logger.warning(f"Incident correlation failed on dedup event: {corr_err}")
                     await ws_manager.broadcast({
                         "type": "event_updated",
                         "event": dedup_out.model_dump(mode="json")
@@ -601,9 +595,12 @@ async def ingest_event(
             triage_result["recommendations"] = recommendations
             analyst_payload = triage_result
 
-            # Reconcile severity if analyst upgraded it
+            # Reconcile severity if analyst upgraded it (validated against EventSeverity enum)
             if triage_result.get("severity"):
-                severity_val = triage_result["severity"]
+                severity_val = normalize_severity(
+                    triage_result["severity"],
+                    fallback=event_in.severity.value,
+                )
 
             if is_neural_llm:
                 should_async_upgrade = True
@@ -660,15 +657,11 @@ async def ingest_event(
                 _recent_idempotency_keys.clear()
             _recent_idempotency_keys[clean_idem] = (record.id, time.monotonic())
 
-    event_out = Event(
-        id=record.id,
-        ts=record.ts,
-        source=EventSource(record.source),
-        severity=EventSeverity(record.severity),
-        type=record.type,
-        details=record.details or {},
-        analyst=record.analyst
-    )
+    event_out = safe_event_from_record(record)
+    try:
+        await correlate_and_persist_incidents(db)
+    except Exception as corr_err:
+        logger.warning(f"Incident correlation failed on ingest: {corr_err}")
 
     # Broadcast to live WebSocket clients
     event_dict = event_out.model_dump(mode="json")
@@ -725,18 +718,7 @@ async def list_events(
     result = await db.execute(items_query)
     records = result.scalars().all()
 
-    events = [
-        Event(
-            id=rec.id,
-            ts=rec.ts,
-            source=EventSource(rec.source),
-            severity=EventSeverity(rec.severity),
-            type=rec.type,
-            details=rec.details or {},
-            analyst=rec.analyst
-        )
-        for rec in records
-    ]
+    events = [safe_event_from_record(rec) for rec in records]
 
     return EventListResponse(
         total=total,
@@ -767,15 +749,7 @@ async def get_event(
             detail=f"Event with id '{event_id}' not found"
         )
 
-    return Event(
-        id=record.id,
-        ts=record.ts,
-        source=EventSource(record.source),
-        severity=EventSeverity(record.severity),
-        type=record.type,
-        details=record.details or {},
-        analyst=record.analyst
-    )
+    return safe_event_from_record(record)
 
 
 @app.post(
@@ -903,7 +877,7 @@ async def trigger_lan_scan(
 ):
     """Performs an immediate subnet sweep, port/CVE posture probe, DB correlation, and broadcasts updates."""
     await _refresh_device_security_intel(db)
-    await ws_manager.scan_and_refresh_lan(broadcast_after=True)
+    await ws_manager.scan_and_refresh_lan(broadcast_after=True, active_port_scan=True)
     return ws_manager.get_network_summary()
 
 

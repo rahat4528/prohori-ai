@@ -13,6 +13,7 @@ import hmac
 import logging
 import os
 import secrets
+from collections import deque
 from datetime import UTC, datetime
 from typing import Any
 
@@ -39,6 +40,7 @@ tracker = InteractionTracker(
     threshold=deception_settings.BRUTE_FORCE_THRESHOLD
 )
 _background_tasks: set[asyncio.Task[Any]] = set()
+_FAILED_EVENT_QUEUE: deque[dict[str, Any]] = deque(maxlen=200)
 _EPHEMERAL_CRED_SALT = secrets.token_bytes(16)
 _COMMON_WEAK_PASSWORDS = {
     "1234",
@@ -119,22 +121,49 @@ HTML_LOGIN_PAGE = """<!DOCTYPE html>
 """
 
 
+def _build_event_api_url() -> str:
+    raw = (deception_settings.EVENT_API_URL or "http://127.0.0.1:8000").strip().rstrip("/")
+    if not raw.startswith(("http://", "https://")):
+        # Bare non-local hostnames (e.g. Render service host) use HTTPS; internal Docker hostnames use HTTP
+        if "." in raw and not raw.startswith(("127.", "localhost")):
+            return f"https://{raw}/events"
+        return f"http://{raw}/events"
+    return f"{raw}/events"
+
+
 async def emit_security_event(event_payload: dict):
-    """Safely forward detected interaction to the Event API."""
-    url = f"{deception_settings.EVENT_API_URL}/events"
+    """Forward detected interaction to the Event API with retry/backoff and bounded queue buffering."""
+    url = _build_event_api_url()
     headers = {"Content-Type": "application/json"}
     api_key = os.getenv("PROHORI_API_KEY")
     if api_key:
         headers["X-API-Key"] = api_key
-    try:
-        async with httpx.AsyncClient(timeout=3.0) as client:
-            resp = await client.post(url, json=event_payload, headers=headers)
-            if resp.status_code in (200, 201):
-                logger.info(f"Emitted event to API: {event_payload.get('type')} ({event_payload.get('severity')})")
-            else:
-                logger.warning(f"Failed to emit event. API returned {resp.status_code}: {resp.text}")
-    except Exception as e:
-        logger.warning(f"Could not reach Event API at {url}: {e}")
+
+    pending: list[dict[str, Any]] = []
+    while _FAILED_EVENT_QUEUE:
+        pending.append(_FAILED_EVENT_QUEUE.popleft())
+    pending.append(event_payload)
+
+    for idx, payload in enumerate(pending):
+        delivered = False
+        for attempt, delay in enumerate((0.0, 0.4, 1.2)):
+            if delay > 0:
+                await asyncio.sleep(delay)
+            try:
+                async with httpx.AsyncClient(timeout=3.0) as client:
+                    resp = await client.post(url, json=payload, headers=headers)
+                    if resp.status_code in (200, 201):
+                        logger.info(f"Emitted event to API: {payload.get('type')} ({payload.get('severity')})")
+                        delivered = True
+                        break
+                    logger.warning(f"Event API returned HTTP {resp.status_code} (attempt {attempt + 1})")
+            except Exception as e:
+                logger.warning(f"Attempt {attempt + 1} failed reaching Event API at {url}: {e}")
+        if not delivered:
+            logger.error(f"Dropping to retry queue after delivery failure to {url}: {payload.get('type')}")
+            for remaining in pending[idx:]:
+                _FAILED_EVENT_QUEUE.append(remaining)
+            break
 
 
 def get_client_ip(request: Request) -> str:
@@ -259,4 +288,31 @@ async def simulated_recon_trap(request: Request):
 @app.get("/healthz")
 async def healthz():
     return {"status": "ok", "sensor": "deception", "mode": "simulated_isolated"}
+
+
+@app.api_route("/{probe_path:path}", methods=["GET", "POST", "PUT", "DELETE", "HEAD", "OPTIONS"])
+async def catch_all_decoy_probe(request: Request, probe_path: str):
+    """Log arbitrary scanner/crawler probe paths while returning a standard 404 (P2-10)."""
+    client_ip = get_client_ip(request)
+    user_agent = str(request.headers.get("user-agent", "Unknown"))[:256]
+    event_payload = {
+        "source": "honeypot",
+        "severity": "low",
+        "type": "recon_probe",
+        "details": {
+            "source_ip": client_ip,
+            "target_path": f"/{probe_path[:200]}",
+            "method": request.method,
+            "user_agent": user_agent,
+            "simulated_surface": "catch_all_trap",
+            "ts": datetime.now(UTC).isoformat(),
+        },
+    }
+    task = asyncio.create_task(emit_security_event(event_payload))
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+    return JSONResponse(
+        status_code=status.HTTP_404_NOT_FOUND,
+        content={"detail": "Resource not found"},
+    )
 

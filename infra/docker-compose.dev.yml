@@ -1,0 +1,32 @@
+# Local development override for Docker Compose (live-reload mounts and loopback debug ports)
+# Usage: docker compose -f infra/docker-compose.yml -f infra/docker-compose.dev.yml up --build
+
+services:
+  db:
+    ports:
+      - "127.0.0.1:5432:5432"
+
+  api:
+    environment:
+      ENVIRONMENT: development
+      DEBUG: "true"
+    volumes:
+      - ../api/app:/app/app
+      - ../analyst:/app/analyst
+      - ../knowledge:/app/knowledge
+      - ../sensors:/app/sensors
+
+  deception:
+    volumes:
+      - ../sensors:/app/sensors
+
+  ratelimiter:
+    volumes:
+      - ../sensors:/app/sensors
+
+  discovery:
+    ports:
+      - "127.0.0.1:8083:8083"
+    volumes:
+      - ../sensors:/app/sensors
+      - ../knowledge:/app/knowledge

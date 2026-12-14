@@ -5,6 +5,7 @@ Exposes autonomous triage, 'Ask the Analyst', and incident correlation.
 
 import asyncio
 import json
+import logging
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -31,7 +32,40 @@ from ..database import get_db
 from ..db_models import EventRecord, IncidentRecord
 from ..models import Event, EventSeverity, EventSource
 
+logger = logging.getLogger("prohori.routes.analyst")
 router = APIRouter(prefix="/analyst", tags=["AI SOC Analyst"])
+
+_VALID_SEVERITIES = {e.value for e in EventSeverity}
+_VALID_SOURCES = {e.value for e in EventSource}
+_CORRELATE_LOCK = asyncio.Lock()
+
+
+def normalize_severity(raw_severity: Any, fallback: str = "medium") -> str:
+    """Validate/coerce severity string against EventSeverity enum without crashing readers."""
+    clean = str(raw_severity or "").strip().lower()
+    if clean in _VALID_SEVERITIES:
+        return clean
+    fb = str(fallback or "medium").strip().lower()
+    coerced = fb if fb in _VALID_SEVERITIES else "medium"
+    if clean:
+        logger.warning(f"Coerced invalid severity '{raw_severity}' -> '{coerced}'")
+    return coerced
+
+
+def safe_event_from_record(rec: EventRecord) -> Event:
+    """Construct Event schema tolerantly even if historical DB rows contain legacy enum strings."""
+    raw_src = str(rec.source or "").strip().lower()
+    safe_src = raw_src if raw_src in _VALID_SOURCES else EventSource.HONEYPOT.value
+    safe_sev = normalize_severity(rec.severity, fallback="medium")
+    return Event(
+        id=rec.id,
+        ts=rec.ts or datetime.now(UTC),
+        source=EventSource(safe_src),
+        severity=EventSeverity(safe_sev),
+        type=rec.type,
+        details=rec.details or {},
+        analyst=rec.analyst,
+    )
 
 _ask_limiter = SlidingWindowRateLimiter(
     window_seconds=30,
@@ -131,24 +165,15 @@ async def trigger_triage(
     recommendations = response_advisor.recommend_actions(event_dict)
     triage_result["recommendations"] = recommendations
 
-    # Persist enrichment back into event record
+    # Persist enrichment with validated severity enum
     record.analyst = triage_result
-    # Reconcile severity if analyst upgraded it
     if triage_result.get("severity"):
-        record.severity = triage_result["severity"]
+        record.severity = normalize_severity(triage_result["severity"], fallback=record.severity)
 
     await db.commit()
     await db.refresh(record)
 
-    event_out = Event(
-        id=record.id,
-        ts=record.ts,
-        source=EventSource(record.source),
-        severity=EventSeverity(record.severity),
-        type=record.type,
-        details=record.details or {},
-        analyst=record.analyst
-    )
+    event_out = safe_event_from_record(record)
 
     # Broadcast updated enrichment to active WebSocket consoles
     await ws_manager.broadcast({
@@ -292,58 +317,69 @@ def _parse_iso_dt(val: str | None) -> datetime | None:
         return None
 
 
-@router.get("/incidents", summary="Get correlated multi-stage attack incidents")
-async def list_incidents(
-    limit: int = Query(100, ge=10, le=500),
-    db: AsyncSession = Depends(get_db),
-    _: str = Depends(verify_api_key),
-):
-    """Correlate recent events into attack campaign chains with persistent lifecycle status."""
-    stmt = select(EventRecord).order_by(desc(EventRecord.ts)).limit(limit)
-    result = await db.execute(stmt)
-    records = result.scalars().all()
+async def correlate_and_persist_incidents(db: AsyncSession, limit: int = 150) -> list[dict[str, Any]]:
+    """Correlate recent events into persistent incidents (called on write/ingest, never on GET).
+    Never overwrites or resurrects RESOLVED incidents; opens a new suffixed incident instead.
+    """
+    async with _CORRELATE_LOCK:
+        return await _correlate_and_persist_incidents_locked(db, limit=limit)
 
+
+async def _correlate_and_persist_incidents_locked(db: AsyncSession, limit: int = 150) -> list[dict[str, Any]]:
+    stmt = select(EventRecord).order_by(desc(EventRecord.ts)).limit(limit)
+    records = (await db.execute(stmt)).scalars().all()
     events: list[dict[str, Any]] = [
         {
             "id": str(r.id),
             "ts": r.ts.isoformat() if r.ts else "",
             "source": r.source,
-            "severity": r.severity,
+            "severity": normalize_severity(r.severity, fallback="medium"),
             "type": r.type,
             "details": r.details or {},
-            "analyst": r.analyst
+            "analyst": r.analyst,
         }
         for r in records
     ]
 
     correlated = correlation_agent.correlate_events(events)
+    output_incidents: list[dict[str, Any]] = []
 
-    output_incidents = []
     for inc_data in correlated:
-        inc_id = inc_data["incident_id"]
+        base_inc_id = inc_data["incident_id"]
         ip = inc_data["source_ip"]
+        safe_sev = normalize_severity(inc_data.get("severity"), fallback="medium")
         first_dt = _parse_iso_dt(inc_data.get("first_seen"))
         last_dt = _parse_iso_dt(inc_data.get("last_seen"))
         ev_ids = [str(e.get("id")) for e in inc_data.get("events", [])]
 
-        rec_stmt = select(IncidentRecord).where(IncidentRecord.incident_id == inc_id)
-        rec_result = await db.execute(rec_stmt)
-        record = rec_result.scalars().first()
+        # Match only unresolved (ACTIVE or CONTAINED) incident for this IP
+        open_stmt = (
+            select(IncidentRecord)
+            .where(IncidentRecord.source_ip == ip, IncidentRecord.status != "RESOLVED")
+            .order_by(IncidentRecord.created_at.desc())
+        )
+        record = (await db.execute(open_stmt)).scalars().first()
 
-        if not record and ip:
-            rec_stmt_ip = (
-                select(IncidentRecord)
-                .where(IncidentRecord.source_ip == ip)
-                .order_by(IncidentRecord.created_at.desc())
-            )
-            rec_result_ip = await db.execute(rec_stmt_ip)
-            record = rec_result_ip.scalars().first()
+        if record is None:
+            # Allocate a non-colliding ID if a RESOLVED row already owns base_inc_id
+            existing_ids = {
+                row[0]
+                for row in (
+                    await db.execute(select(IncidentRecord.incident_id).where(IncidentRecord.source_ip == ip))
+                ).all()
+            }
+            candidate_id = base_inc_id
+            suffix = 2
+            while candidate_id in existing_ids or (
+                await db.execute(select(IncidentRecord.id).where(IncidentRecord.incident_id == candidate_id))
+            ).first() is not None:
+                candidate_id = f"{base_inc_id}-{suffix}"
+                suffix += 1
 
-        if not record:
             record = IncidentRecord(
-                incident_id=inc_id,
+                incident_id=candidate_id,
                 source_ip=ip,
-                severity=inc_data["severity"],
+                severity=safe_sev,
                 status="ACTIVE",
                 event_count=inc_data["event_count"],
                 summary_en=inc_data["summary_en"],
@@ -358,13 +394,12 @@ async def list_incidents(
                 await db.refresh(record)
             except IntegrityError:
                 await db.rollback()
-                rec_result = await db.execute(select(IncidentRecord).where(IncidentRecord.incident_id == inc_id))
-                record = rec_result.scalars().first()
+                record = (await db.execute(open_stmt)).scalars().first()
                 if record is None:
                     continue
         else:
             record.event_count = inc_data["event_count"]
-            record.severity = inc_data["severity"]
+            record.severity = safe_sev
             record.summary_en = inc_data["summary_en"]
             record.summary_bn = inc_data["summary_bn"]
             record.first_seen = first_dt or record.first_seen
@@ -375,12 +410,43 @@ async def list_incidents(
 
         inc_dict = dict(inc_data)
         inc_dict["incident_id"] = record.incident_id
+        inc_dict["severity"] = record.severity
         inc_dict["status"] = record.status
         output_incidents.append(inc_dict)
 
+    return output_incidents
+
+
+@router.get("/incidents", summary="Get correlated multi-stage attack incidents (read-only)")
+async def list_incidents(
+    limit: int = Query(100, ge=10, le=500),
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key),
+):
+    """Strictly read-only listing of correlated security incidents without mutating database state."""
+    inc_rows = (
+        await db.execute(select(IncidentRecord).order_by(desc(IncidentRecord.updated_at)).limit(limit))
+    ).scalars().all()
+
+    output_incidents: list[dict[str, Any]] = []
+    for rec in inc_rows:
+        output_incidents.append({
+            "incident_id": rec.incident_id,
+            "source_ip": rec.source_ip,
+            "severity": normalize_severity(rec.severity, fallback="medium"),
+            "status": rec.status,
+            "event_count": rec.event_count,
+            "events": [],
+            "summary_en": rec.summary_en or "",
+            "summary_bn": rec.summary_bn or "",
+            "first_seen": rec.first_seen.isoformat() if rec.first_seen else None,
+            "last_seen": rec.last_seen.isoformat() if rec.last_seen else None,
+            "event_ids": rec.event_ids or [],
+        })
+
     return {
         "total_incidents": len(output_incidents),
-        "incidents": output_incidents
+        "incidents": output_incidents,
     }
 
 
@@ -389,7 +455,7 @@ async def update_incident_status(
     incident_id: str,
     payload: IncidentStatusUpdate,
     db: AsyncSession = Depends(get_db),
-    _: None = Depends(verify_api_key),
+    operator_principal: str = Depends(verify_api_key),
 ):
     """Update incident containment/resolution status and log to audit trail."""
     stmt = select(IncidentRecord).where(IncidentRecord.incident_id == incident_id)
@@ -407,11 +473,11 @@ async def update_incident_status(
     await db.commit()
     await db.refresh(record)
 
-    # Log to immutable audit record
+    # Bind operator identity strictly to authenticated principal rather than self-asserted request field
     await record_audit_entry(
         session=db,
         action_type="INCIDENT_STATUS_CHANGE",
-        actor=payload.operator_id,
+        actor=operator_principal,
         model_used="HUMAN_OPERATOR",
         citations=[],
         verdict={
@@ -419,27 +485,26 @@ async def update_incident_status(
             "old_status": old_status,
             "new_status": payload.status,
             "source_ip": record.source_ip,
-            "notes": payload.notes or "Status updated via SOC console"
+            "notes": payload.notes or "Status updated via SOC console",
         },
         human_approved=True,
-        operator_id=payload.operator_id,
+        operator_id=operator_principal,
         commit=False,
     )
     await db.commit()
 
-    # Broadcast status change to consoles
     await ws_manager.broadcast({
         "type": "incident_status_changed",
         "incident_id": record.incident_id,
         "status": record.status,
-        "operator_id": payload.operator_id
+        "operator_id": operator_principal,
     })
 
     return {
         "incident_id": record.incident_id,
         "status": record.status,
         "source_ip": record.source_ip,
-        "updated_at": record.updated_at.isoformat() if record.updated_at else ""
+        "updated_at": record.updated_at.isoformat() if record.updated_at else "",
     }
 
 

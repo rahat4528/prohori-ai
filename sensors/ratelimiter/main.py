@@ -2,7 +2,10 @@
 Prohori AI - Standalone API Abuse Guard Service (Reverse Proxy / Edge Filter)
 DEFENSIVE LAB COMPONENT.
 Intercepts incoming traffic, enforces sliding-window rate limits and escalation,
-and emits security events to the Prohori Event API.
+emits security events to the Prohori Event API, and enforces bounded request body sizes.
+
+Note on WebSockets: Standalone HTTP proxy does not terminate WebSocket upgrades; connect
+real-time `/stream` clients directly to the upstream API service.
 """
 
 import os
@@ -12,7 +15,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
-from .limiter import SlidingWindowRateLimiter
+from .limiter import build_configured_limiter
 from .middleware import RateLimitMiddleware
 
 HOP_BY_HOP_HEADERS = {
@@ -36,14 +39,10 @@ app = FastAPI(
 
 UPSTREAM_URL = os.getenv("UPSTREAM_URL", "http://api:8000")
 EVENT_API_URL = os.getenv("EVENT_API_URL", "http://api:8000")
+MAX_PROXY_BODY_BYTES = int(os.getenv("MAX_PROXY_BODY_BYTES", str(1024 * 1024)))
 
-# Configure rate limiter: 10 requests per 10s default
-limiter = SlidingWindowRateLimiter(
-    window_seconds=int(os.getenv("RATE_LIMIT_WINDOW_SEC", "10")),
-    max_requests=int(os.getenv("RATE_LIMIT_MAX_REQUESTS", "10")),
-    temp_block_seconds=int(os.getenv("TEMP_BLOCK_SEC", "30")),
-    extended_block_seconds=int(os.getenv("EXTENDED_BLOCK_SEC", "180"))
-)
+# Unified limiter factory shared with API default_limiter
+limiter = build_configured_limiter(default_max_requests=60)
 
 # Apply abuse guard middleware
 app.add_middleware(
@@ -72,14 +71,43 @@ async def guard_status():
         "sensor": "ratelimiter",
         "window_seconds": limiter.window_seconds,
         "max_requests": limiter.max_requests,
+        "max_body_bytes": MAX_PROXY_BODY_BYTES,
         "active_blocks": len(limiter.blocks),
         "active_denylist": len(limiter.denylist),
+        "ws_proxying": "not_supported_use_upstream_stream_directly",
     }
 
 
 @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"])
 async def proxy_pass(request: Request, path: str):
-    """Transparently forward allowed requests to upstream target."""
+    """Transparently forward allowed HTTP requests to upstream target with bounded body buffering."""
+    if request.headers.get("upgrade", "").strip().lower() == "websocket":
+        return JSONResponse(
+            status_code=426,
+            content={
+                "error": "websocket_proxy_unsupported",
+                "message": "WebSocket /stream connections must connect directly to the upstream API service.",
+            },
+        )
+
+    content_length_raw = request.headers.get("content-length")
+    if content_length_raw is not None:
+        try:
+            declared_len = int(content_length_raw)
+        except ValueError:
+            return JSONResponse(
+                status_code=400,
+                content={"error": "invalid_content_length", "message": "Invalid Content-Length header."},
+            )
+        if declared_len > MAX_PROXY_BODY_BYTES:
+            return JSONResponse(
+                status_code=413,
+                content={
+                    "error": "payload_too_large",
+                    "message": f"Request body exceeds {MAX_PROXY_BODY_BYTES} byte limit.",
+                },
+            )
+
     normalized_path = path.lstrip("/")
     target_url = f"{UPSTREAM_URL.rstrip('/')}/{normalized_path}"
     headers = {
@@ -88,7 +116,20 @@ async def proxy_pass(request: Request, path: str):
         if k.lower() not in HOP_BY_HOP_HEADERS
     }
 
-    body = await request.body()
+    body_chunks: list[bytes] = []
+    total_bytes = 0
+    async for chunk in request.stream():
+        total_bytes += len(chunk)
+        if total_bytes > MAX_PROXY_BODY_BYTES:
+            return JSONResponse(
+                status_code=413,
+                content={
+                    "error": "payload_too_large",
+                    "message": f"Request body exceeds {MAX_PROXY_BODY_BYTES} byte limit.",
+                },
+            )
+        body_chunks.append(chunk)
+    body = b"".join(body_chunks)
 
     client = httpx.AsyncClient(timeout=10.0)
     upstream_resp = None

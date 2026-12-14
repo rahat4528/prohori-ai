@@ -1,8 +1,8 @@
-FROM python:3.11-slim
+FROM python:3.11.11-slim-bookworm
 
 WORKDIR /app
 
-# Install system dependencies (build-essential, libpq-dev for postgres)
+# Install minimal system dependencies for asyncpg/psycopg build and healthchecks
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     libpq-dev \
@@ -20,6 +20,12 @@ COPY api/app/ ./app/
 COPY analyst/ ./analyst/
 COPY knowledge/ ./knowledge/
 COPY sensors/ ./sensors/
+
+RUN groupadd -r appuser \
+    && useradd -r -g appuser -m -d /app appuser \
+    && chown -R appuser:appuser /app
+
+USER appuser
 
 EXPOSE 8000
 

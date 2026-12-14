@@ -174,3 +174,67 @@ async def test_ratelimiter_ignores_spoofed_headers_and_ttl_and_nat(monkeypatch):
     monkeypatch.setenv("TRUSTED_PROXY_IPS", "127.0.0.1")
     assert mw.get_client_ip(req) == "203.0.113.44"
 
+
+@pytest.mark.asyncio
+async def test_p1_10_exact_exempt_path_offense_ttl_and_proxy_body_limit(monkeypatch):
+    """P1-10: Exact-path exemptions, persistent offense escalation across windows, and bounded proxy body."""
+    # 1. Offense history must outlive request-window pruning
+    lim = SlidingWindowRateLimiter(
+        window_seconds=1,
+        max_requests=1,
+        temp_block_seconds=1,
+        extended_block_seconds=30,
+        repeat_offender_threshold=2,
+        offense_ttl_seconds=600,
+    )
+    ip = "198.51.100.99"
+    assert lim.evaluate(ip, "/a").allowed is True
+    first_block = lim.evaluate(ip, "/a")
+    assert first_block.allowed is False
+    assert first_block.escalation == "temp_block"
+
+    # Fast-forward > window_seconds and > temp_block_seconds, but < offense_ttl_seconds
+    future = first_block.retry_after + 5.0
+    lim.blocks[ip] = 0.0  # block expired
+    lim.requests[ip] = [0.0]  # window timestamp stale
+    lim.offense_last_seen[ip] = 100.0
+    lim._prune_tracked_state(now=100.0 + future)
+    assert ip not in lim.requests  # request window pruned
+    assert lim.offense_count[ip] == 1  # offense history retained
+
+    # Trigger 2nd burst -> escalates to extended_block
+    lim.evaluate(ip, "/a")
+    second_block = lim.evaluate(ip, "/a")
+    assert second_block.allowed is False
+    assert second_block.escalation == "extended_block"
+
+    # 2. Exact exempt-path check ('/healthz-bypass' must NOT bypass '/healthz')
+    mw_app = FastAPI()
+    mw_lim = SlidingWindowRateLimiter(window_seconds=10, max_requests=1, temp_block_seconds=5)
+    mw_app.add_middleware(RateLimitMiddleware, limiter=mw_lim, exempt_paths=["/healthz"])
+
+    @mw_app.get("/healthz")
+    async def hz():
+        return {"ok": True}
+
+    @mw_app.get("/healthz-bypass")
+    async def hz_bypass():
+        return {"bypass": True}
+
+    async with AsyncClient(transport=ASGITransport(app=mw_app), base_url="http://test") as client:
+        for _ in range(3):
+            assert (await client.get("/healthz")).status_code == 200
+        assert (await client.get("/healthz-bypass")).status_code == 200
+        assert (await client.get("/healthz-bypass")).status_code == 429
+
+    # 3. Standalone proxy rejects oversized request bodies (413) and WS upgrades (426)
+    from sensors.ratelimiter import main as rl_main
+
+    monkeypatch.setattr(rl_main, "MAX_PROXY_BODY_BYTES", 64)
+    async with AsyncClient(transport=ASGITransport(app=rl_main.app), base_url="http://test") as proxy_client:
+        oversized = await proxy_client.post("/events", content=b"x" * 128)
+        assert oversized.status_code == 413
+        ws_resp = await proxy_client.get("/stream", headers={"Upgrade": "websocket"})
+        assert ws_resp.status_code == 426
+
+

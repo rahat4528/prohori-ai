@@ -18,8 +18,8 @@ class Settings(BaseSettings):
     DEBUG: bool = False
 
     # Database
-    # Default connects to local Postgres or fallback to SQLite for quick tests if desired
-    DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/prohori"
+    # Safe local SQLite default (avoids hardcoded database credentials in repository config)
+    DATABASE_URL: str = "sqlite+aiosqlite:///prohori.db"
 
     # Server settings
     HOST: str = "0.0.0.0"

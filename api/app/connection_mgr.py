@@ -17,6 +17,7 @@ from .network_discovery import (
     discover_lan_endpoints,
     get_default_gateway_ip,
     get_primary_lan_ip,
+    is_lan_scan_enabled,
 )
 
 logger = logging.getLogger("prohori.websocket")
@@ -114,9 +115,11 @@ class ConnectionManager:
         real_ip, is_local = self.normalize_client_ip(client_ip)
         logger.info(f"WebSocket client connected from {real_ip} (local={is_local}). Total sockets: {len(self.active_connections)}")
 
-        # Trigger background LAN discovery if cache is cold (> 45s)
+        # Trigger background passive discovery (active probing runs only when ENABLE_LAN_SCAN=true or manual scan)
         if time.time() - self._last_lan_scan > 45:
-            task = asyncio.create_task(self.scan_and_refresh_lan(broadcast_after=False))
+            task = asyncio.create_task(
+                self.scan_and_refresh_lan(broadcast_after=False, active_port_scan=is_lan_scan_enabled())
+            )
             self._bg_tasks.add(task)
             task.add_done_callback(self._bg_tasks.discard)
 
@@ -254,11 +257,15 @@ class ConnectionManager:
 
                 await self.broadcast_device_update()
 
-    async def scan_and_refresh_lan(self, broadcast_after: bool = True) -> list[dict[str, Any]]:
-        """Perform full LAN ARP sweep, update local cache, and optionally broadcast."""
+    async def scan_and_refresh_lan(
+        self,
+        broadcast_after: bool = True,
+        active_port_scan: bool | None = None,
+    ) -> list[dict[str, Any]]:
+        """Perform LAN discovery (passive ARP unless active_port_scan enabled), cache, and broadcast."""
         async with self._lan_scan_lock:
             try:
-                endpoints = await discover_lan_endpoints()
+                endpoints = await discover_lan_endpoints(active_port_scan=active_port_scan)
                 new_map = {}
                 for ep in endpoints:
                     new_map[ep["ip_address"]] = ep
@@ -382,6 +389,7 @@ class ConnectionManager:
             "total_lan_devices": lan_count,
             "total_registered": len(devices),
             "risk_summary": risk_summary,
+            "lan_active_scan_enabled": is_lan_scan_enabled(),
             "local_ip": local_ip,
             "default_gateway": gateway,
             "subnet": subnet,

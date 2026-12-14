@@ -1,18 +1,21 @@
 services:
   db:
-    image: pgvector/pgvector:pg16
+    image: postgres:16.6-alpine
     container_name: prohori-db
     restart: unless-stopped
-    ports:
-      - "5432:5432"
+    # Database port kept internal to the container network (never published to host in prod)
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_USER: ${POSTGRES_USER:-prohori}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in environment}
       POSTGRES_DB: ${POSTGRES_DB:-prohori}
     volumes:
       - prohori_pgdata:/var/lib/postgresql/data
+    networks:
+      - prohori_net
+    mem_limit: 512m
+    cpus: 1.0
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d prohori"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-prohori} -d ${POSTGRES_DB:-prohori}"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -24,28 +27,35 @@ services:
     container_name: prohori-api
     restart: unless-stopped
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     depends_on:
       db:
         condition: service_healthy
+    networks:
+      - prohori_net
+    mem_limit: 1g
+    cpus: 1.0
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://postgres:postgres@db:5432/prohori}
-      ENVIRONMENT: ${ENVIRONMENT:-development}
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-prohori}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in environment}@db:5432/${POSTGRES_DB:-prohori}
+      ENVIRONMENT: ${ENVIRONMENT:-production}
       DEBUG: ${DEBUG:-false}
-      PROHORI_API_KEY: ${PROHORI_API_KEY:-}
+      DEMO_MODE: ${DEMO_MODE:-false}
+      ENABLE_LAN_SCAN: ${ENABLE_LAN_SCAN:-false}
+      PROHORI_API_KEY: ${PROHORI_API_KEY:?Set PROHORI_API_KEY in environment}
       LLM_PROVIDER: ${LLM_PROVIDER:-auto}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
-      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1,172.16.0.0/12}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1}
       PORT: 8000
       HOST: 0.0.0.0
-    volumes:
-      - ../api/app:/app/app
-      - ../analyst:/app/analyst
-      - ../knowledge:/app/knowledge
-      - ../sensors:/app/sensors
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/healthz"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   deception:
     build:
@@ -54,17 +64,20 @@ services:
     container_name: prohori-deception-sensor
     restart: unless-stopped
     ports:
-      - "8081:8081"
+      - "127.0.0.1:8081:8081"
     depends_on:
-      - api
+      api:
+        condition: service_healthy
+    networks:
+      - prohori_net
+    mem_limit: 256m
+    cpus: 0.5
     environment:
       PORT: 8081
       HOST: 0.0.0.0
       EVENT_API_URL: http://api:8000
-      PROHORI_API_KEY: ${PROHORI_API_KEY:-}
-      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1,172.16.0.0/12}
-    volumes:
-      - ../sensors:/app/sensors
+      PROHORI_API_KEY: ${PROHORI_API_KEY:?Set PROHORI_API_KEY in environment}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1}
 
   ratelimiter:
     build:
@@ -73,22 +86,25 @@ services:
     container_name: prohori-ratelimiter-guard
     restart: unless-stopped
     ports:
-      - "8082:8082"
+      - "127.0.0.1:8082:8082"
     depends_on:
-      - api
+      api:
+        condition: service_healthy
+    networks:
+      - prohori_net
+    mem_limit: 256m
+    cpus: 0.5
     environment:
       PORT: 8082
       HOST: 0.0.0.0
       EVENT_API_URL: http://api:8000
       UPSTREAM_URL: http://api:8000
-      PROHORI_API_KEY: ${PROHORI_API_KEY:-}
-      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1,172.16.0.0/12}
+      PROHORI_API_KEY: ${PROHORI_API_KEY:?Set PROHORI_API_KEY in environment}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-127.0.0.1,::1}
       RATE_LIMIT_WINDOW_SEC: 10
-      RATE_LIMIT_MAX_REQUESTS: 10
+      RATE_LIMIT_MAX_REQUESTS: 60
       TEMP_BLOCK_SEC: 30
       EXTENDED_BLOCK_SEC: 180
-    volumes:
-      - ../sensors:/app/sensors
 
   discovery:
     build:
@@ -96,32 +112,51 @@ services:
       dockerfile: sensors/discovery/Dockerfile
     container_name: prohori-discovery-sensor
     restart: unless-stopped
-    ports:
-      - "8083:8083"
+    # Discovery scanner kept internal to container network (never published to untrusted LAN)
     depends_on:
-      - api
+      api:
+        condition: service_healthy
+    networks:
+      - prohori_net
+    mem_limit: 256m
+    cpus: 0.5
     environment:
       PORT: 8083
       HOST: 0.0.0.0
       EVENT_API_URL: http://api:8000
-      PROHORI_API_KEY: ${PROHORI_API_KEY:-}
-      DISCOVERY_ALLOWLIST: "127.0.0.1,localhost,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,api,db,deception,ratelimiter"
-    volumes:
-      - ../sensors:/app/sensors
-      - ../knowledge:/app/knowledge
+      DEMO_MODE: ${DEMO_MODE:-false}
+      PROHORI_API_KEY: ${PROHORI_API_KEY:?Set PROHORI_API_KEY in environment}
+      DISCOVERY_ALLOWLIST: ${DISCOVERY_ALLOWLIST:-127.0.0.1,localhost,172.28.0.0/24,api,deception,ratelimiter}
 
   web:
     build:
       context: ../web
       dockerfile: Dockerfile
-
+      args:
+        VITE_API_BASE: /api
     container_name: prohori-web-console
     restart: unless-stopped
     ports:
-      - "3000:80"
+      - "127.0.0.1:3000:8080"
     depends_on:
-      - api
+      api:
+        condition: service_healthy
+    networks:
+      - prohori_net
+    mem_limit: 256m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/ >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+networks:
+  prohori_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
 
 volumes:
   prohori_pgdata:
-

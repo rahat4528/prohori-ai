@@ -1,17 +1,16 @@
 # ==============================================================================
 # Prohori AI — Render Blueprint Deployment Specification
-# Automatically deploys the FastAPI Event API & AI Core on Render Free Tier
-# Blueprint ID: exs-dbrh0kec6qcc73dstli0
+# Deploys the Prohori API Core and perimeter sensors cleanly with fail-closed auth.
 # ==============================================================================
 
 services:
-  # Prohori AI - Main Event Bus & AI SOC Analyst Core
+  # 1. Prohori AI - Main Event Bus & AI SOC Analyst Core
   - type: web
     name: prohori-api
     runtime: python
     plan: free
     healthCheckPath: /healthz
-    buildCommand: pip install -r requirements.txt
+    buildCommand: pip install -r api/requirements.txt
     startCommand: python -m uvicorn app.main:app --host 0.0.0.0 --port $PORT
     envVars:
       - key: PYTHON_VERSION
@@ -21,7 +20,7 @@ services:
       - key: ENVIRONMENT
         value: production
       - key: DEBUG
-        value: false
+        value: "false"
       - key: DATABASE_URL
         value: sqlite+aiosqlite:///prohori.db
       - key: PROHORI_API_KEY
@@ -35,14 +34,52 @@ services:
       - key: GEMINI_API_KEY
         sync: false
 
-  # Prohori Deception Honeypot (Simulated Decoy Sensor)
+  # 2. Prohori Deception Honeypot (Simulated Decoy Sensor)
   - type: web
     name: prohori-honeypot
     runtime: python
     plan: free
-    healthCheckPath: /
-    buildCommand: pip install -r requirements.txt
+    healthCheckPath: /healthz
+    buildCommand: pip install -r sensors/deception/requirements.txt
     startCommand: python -m uvicorn sensors.deception.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.1
+      - key: PYTHONPATH
+        value: api:.
+      - key: EVENT_API_URL
+        sync: false
+      - key: PROHORI_API_KEY
+        sync: false
+
+  # 3. Prohori API Abuse Guard (Rate Limiter Proxy)
+  - type: web
+    name: prohori-ratelimiter
+    runtime: python
+    plan: free
+    healthCheckPath: /healthz
+    buildCommand: pip install -r sensors/ratelimiter/requirements.txt
+    startCommand: python -m uvicorn sensors.ratelimiter.main:app --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.1
+      - key: PYTHONPATH
+        value: api:.
+      - key: UPSTREAM_URL
+        sync: false
+      - key: EVENT_API_URL
+        sync: false
+      - key: PROHORI_API_KEY
+        sync: false
+
+  # 4. Prohori Allowlisted Asset Discovery Sensor (Fail-Closed Auth)
+  - type: web
+    name: prohori-discovery
+    runtime: python
+    plan: free
+    healthCheckPath: /healthz
+    buildCommand: pip install -r sensors/discovery/requirements.txt
+    startCommand: python -m uvicorn sensors.discovery.main:app --host 0.0.0.0 --port $PORT
     envVars:
       - key: PYTHON_VERSION
         value: 3.13.1

@@ -36,6 +36,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         self.event_api_url = event_api_url
         self.event_callback = event_callback
         self.exempt_paths = exempt_paths or ["/healthz", "/docs", "/openapi.json", "/stream"]
+        self.exempt_paths_set = {p.rstrip("/") or "/" for p in self.exempt_paths}
         self._bg_tasks: set[asyncio.Task[Any]] = set()
 
     def get_client_ip(self, request: Request) -> str:
@@ -89,9 +90,10 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next) -> Response:
         path = request.url.path
+        normalized_path = path.rstrip("/") or "/"
 
-        # Bypass exempt paths
-        if any(path.startswith(exempt) for exempt in self.exempt_paths):
+        # Exact-path exemption matching (prevents '/healthz-anything' prefix bypass)
+        if normalized_path in self.exempt_paths_set:
             return await call_next(request)
 
         client_ip = self.get_client_ip(request)

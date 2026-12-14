@@ -80,11 +80,11 @@ async def test_audit_log_records_triage_and_human_approval(setup_sovereignty_db)
         assert approve_resp.status_code == 200
         assert approve_resp.json()["status"] == "APPROVED"
 
-        # 4. Verify approval is in immutable audit trail
+        # 4. Verify approval is in audit trail and bound to authenticated principal (not request field)
         audit_resp2 = await client.get("/audit?action_type=COUNTERMEASURE_APPROVED")
         assert audit_resp2.status_code == 200
         approved_entries = audit_resp2.json()
         assert len(approved_entries) == 1
         assert approved_entries[0]["human_approved"] is True
-        assert approved_entries[0]["operator_id"] == "operator-sakib-01"
+        assert approved_entries[0]["operator_id"] == "demo_operator"
 

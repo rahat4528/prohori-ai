@@ -14,8 +14,11 @@ from datetime import UTC, datetime
 from typing import Any
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, status
 from pydantic import BaseModel, Field, field_validator
+
+from sensors.ip_utils import extract_client_ip
+from sensors.ratelimiter.limiter import SlidingWindowRateLimiter
 
 from .guard import TargetNotAllowlistedError, allowlist_guard
 from .scanner import scan_target
@@ -24,6 +27,12 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] [DIS
 logger = logging.getLogger("prohori.discovery")
 
 _background_tasks: set[asyncio.Task[Any]] = set()
+_scan_limiter = SlidingWindowRateLimiter(
+    window_seconds=int(os.getenv("DISCOVERY_SCAN_WINDOW_SEC", "60")),
+    max_requests=int(os.getenv("DISCOVERY_SCAN_MAX_REQUESTS", "10")),
+    temp_block_seconds=60,
+    extended_block_seconds=300,
+)
 
 
 @asynccontextmanager
@@ -147,12 +156,22 @@ async def emit_discovery_events(scan_results: dict):
 @app.post("/scan", summary="Perform defensive port & vulnerability scan on allowlisted host")
 async def execute_scan(
     req: ScanRequest,
+    request: Request,
     _: None = Depends(verify_discovery_api_key),
 ):
     """Initiates port discovery and CVE matching on target host.
 
     Target MUST be within configured allowlist or request is refused.
+    Protected by per-IP rate limiting to prevent scan abuse.
     """
+    client_ip = extract_client_ip(request, default_host="127.0.0.1")
+    decision = _scan_limiter.evaluate(client_ip, "/scan")
+    if not decision.allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=decision.message,
+            headers={"Retry-After": str(decision.retry_after)},
+        )
     try:
         results = await scan_target(req.target, req.ports)
         # Track asynchronously forwarded findings cleanly

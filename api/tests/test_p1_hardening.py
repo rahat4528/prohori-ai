@@ -50,7 +50,8 @@ def test_p1_1_honeypot_url_normalization(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_p1_1_honeypot_queues_failed_events_and_catches_unknown_paths(monkeypatch):
+async def test_p1_1_honeypot_queues_failed_events_and_catches_unknown_paths(tmp_path, monkeypatch):
+    monkeypatch.setattr(deception_main, "_QUEUE_FILE_PATH", tmp_path / "deception_spool.json")
     deception_main._FAILED_EVENT_QUEUE.clear()
 
     async def _fast_sleep(_sec: float) -> None:

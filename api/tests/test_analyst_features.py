@@ -51,10 +51,9 @@ async def test_get_knowledge_doc():
         data_cve = resp_cve.json()
         assert data_cve["id"] == "CVE-2023-38606"
 
-        # Test root alias /knowledge/{doc_id}
-        resp_alias = await client.get("/knowledge/T1110.001")
-        assert resp_alias.status_code == 200
-        assert resp_alias.json()["id"] == "T1110.001"
+        # Duplicate root /knowledge/{doc_id} alias removed; canonical route is /analyst/knowledge/{doc_id}
+        resp_dup = await client.get("/knowledge/T1110.001")
+        assert resp_dup.status_code == 404
 
         # Test 404 for nonexistent document
         resp_404 = await client.get("/analyst/knowledge/NONEXISTENT-999")

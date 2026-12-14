@@ -10,9 +10,32 @@ import logging
 import re
 from typing import Any
 
+from knowledge.retriever import kb_retriever
+
 from .base import LLMProvider
 
 logger = logging.getLogger("prohori.llm.offline")
+
+
+def _compute_offline_confidence(
+    *,
+    matched_rule: bool,
+    telemetry_text: str,
+    cve_id: str | None,
+    attempts: int,
+    count: int,
+) -> float:
+    """Compute evidence-based heuristic confidence instead of a constant scalar."""
+    score = 0.56
+    if matched_rule:
+        score += 0.14
+    if "source_ip" in telemetry_text or "target_host" in telemetry_text:
+        score += 0.08
+    if cve_id:
+        score += 0.06
+    if attempts > 1 or count > 1:
+        score += 0.04
+    return round(min(0.88, score), 2)
 
 
 def is_rfc1918_private_ip(ip: str) -> bool:
@@ -78,20 +101,20 @@ class DeterministicOfflineProvider(LLMProvider):
             or bool(re.search(r"\brce\b", event_type + " " + telemetry_text))
             or (reported_sev == "critical" and "login" not in event_type and "recon" not in event_type)
         )
+        matched_rule = True
         if is_exploit:
             tactic = "Initial Access / Execution"
             technique_name = "Exploit Public-Facing Application"
             mitre_id = "T1190"
-            cwe_id = "CWE-78"
             en_narrative = (
-                f"Prohori Sentinel intercepted a high-impact exploitation vector targeting public-facing infrastructure. "
-                f"Pattern corresponds to MITRE ATT&CK [{mitre_id}: {technique_name}] ({tactic}) under [{cwe_id}]. "
-                f"Immediate defensive isolation required to prevent lateral code execution."
+                f"Prohori Sentinel intercepted an exploitation vector targeting public-facing infrastructure. "
+                f"Pattern aligns with MITRE ATT&CK [{mitre_id}: {technique_name}] ({tactic}). "
+                f"Immediate defensive isolation is recommended to prevent remote execution."
             )
             bn_narrative = (
-                f"প্রহরী এআই পাবলিক-ফেসিং অবকাঠামো লক্ষ্য করে একটি মারাত্মক শোষণ প্রচেষ্টা শনাক্ত করেছে। "
-                f"এটি MITRE ATT&CK [{mitre_id}: {technique_name}] এবং [{cwe_id}] এর আওতাভুক্ত। "
-                f"কোড এক্সিকিউশন রোধে অবিলম্বে আইসোলেশন প্রয়োজন।"
+                f"প্রহরী এআই পাবলিক-ফেসিং অবকাঠামো লক্ষ্য করে একটি এক্সপ্লয়েটেশন প্রচেষ্টা শনাক্ত করেছে। "
+                f"এটি MITRE ATT&CK [{mitre_id}: {technique_name}] এর আওতাভুক্ত। "
+                f"রিমোট কোড এক্সিকিউশন রোধে অবিলম্বে আইসোলেশন প্রয়োজন।"
             )
             recommendation = "Isolate vulnerable endpoint immediately and deploy edge perimeter blocking rule."
             severity = "critical"
@@ -258,26 +281,36 @@ class DeterministicOfflineProvider(LLMProvider):
             recommendation = "Continue passive perimeter monitoring."
 
         else:
+            matched_rule = False
             severity = reported_sev if reported_sev in ["critical", "high", "medium", "low", "info"] else "medium"
             en_narrative = (
-                f"Defensive sensor telemetry analyzed and correlated against national threat intelligence. "
-                f"Grounded under MITRE ATT&CK framework [{mitre_id}]."
+                f"Defensive sensor telemetry analyzed under deterministic rules. "
+                f"Grounded against MITRE ATT&CK [{mitre_id}]."
             )
             bn_narrative = f"ডিফেন্সিভ সেন্সর টেলিমেট্রি বিশ্লেষণ করা হয়েছে এবং MITRE ATT&CK কাঠামো [{mitre_id}] অনুযায়ী যাচাই করা হয়েছে।"
             recommendation = "Continue passive perimeter monitoring."
 
         if is_json_request:
-            citations = [mitre_id]
+            raw_citations = [mitre_id]
             if cve_id:
-                citations.append(cve_id)
+                raw_citations.append(cve_id)
+            grounded_citations = kb_retriever.filter_grounded_citations(raw_citations, fallback="T1110.001")
+            confidence = _compute_offline_confidence(
+                matched_rule=matched_rule,
+                telemetry_text=telemetry_text,
+                cve_id=cve_id,
+                attempts=attempts,
+                count=count,
+            )
 
             response_dict = {
                 "severity": severity,
-                "confidence": 0.94,
+                "confidence": confidence,
+                "analysis_mode": "deterministic_offline_engine",
                 "narrative_en": en_narrative,
                 "narrative_bn": bn_narrative,
-                "citations": citations,
-                "mitre_technique": mitre_id,
+                "citations": grounded_citations,
+                "mitre_technique": grounded_citations[0] if grounded_citations else "T1110.001",
                 "recommended_action": recommendation,
                 "requires_human_approval": True
             }
@@ -313,36 +346,38 @@ class DeterministicOfflineProvider(LLMProvider):
         q_lower = question.lower()
         is_bn = target_lang == "bn" or bool(re.search(r"[\u0980-\u09FF]", question))
 
-        # Extract event details
+        # Extract real event details without fabricating defaults when missing
         ctx = event_context or {}
         details = ctx.get("details", {})
+        first_recent_details = recent_events[0].get("details", {}) if recent_events else {}
         source_ip = (
             details.get("source_ip")
             or details.get("attacker_ip")
             or details.get("client_ip")
-            or (recent_events[0].get("details", {}).get("source_ip") if recent_events else None)
-            or "192.168.1.189"
+            or first_recent_details.get("source_ip")
+            or "unknown"
         )
         username = (
             details.get("username_tried")
             or details.get("username")
-            or (recent_events[0].get("details", {}).get("username_tried") if recent_events else None)
-            or "admin"
+            or first_recent_details.get("username_tried")
+            or "unknown"
         )
-        attempts = (
-            details.get("attempts_in_window")
-            or (recent_events[0].get("details", {}).get("attempts_in_window") if recent_events else None)
-            or 7
-        )
+        raw_attempts = details.get("attempts_in_window")
+        if raw_attempts is None:
+            raw_attempts = first_recent_details.get("attempts_in_window")
+        attempts = raw_attempts if raw_attempts is not None else "unknown"
         surface = (
             details.get("simulated_surface")
             or details.get("path")
-            or "/admin/login"
+            or first_recent_details.get("simulated_surface")
+            or first_recent_details.get("path")
+            or "unspecified endpoint"
         )
         event_type = str(
             ctx.get("type")
-            or (recent_events[0].get("type") if recent_events else "brute_force_suspected")
-            or "brute_force_suspected"
+            or (recent_events[0].get("type") if recent_events else None)
+            or "security_event"
         ).lower()
 
         # Determine MITRE technique and CWE
@@ -440,6 +475,21 @@ class DeterministicOfflineProvider(LLMProvider):
             "ইনসাইডার", "অভ্যন্তরীণ", "বহিঃস্থ", "বাইরে", "ভেতরে"
         ]
         if any(kw in q_lower for kw in insider_keywords):
+            if source_ip == "unknown":
+                if is_bn:
+                    answer = (
+                        f"**প্রহরী এআই বিশ্লেষণ:**\n\n"
+                        f"বর্তমান ইভেন্ট কনটেক্সটে কোনো উৎস আইপি (`source_ip`) পাওয়া যায়নি, তাই এটি অভ্যন্তরীণ নাকি বহিঃস্থ উৎস তা নিশ্চিত করা যাচ্ছে না।\n\n"
+                        f"**উদ্ধৃতি (Citation):** [{technique_id}]"
+                    )
+                else:
+                    answer = (
+                        f"**Prohori Analyst Verdict:**\n\n"
+                        f"No `source_ip` was present in the inspected event context to distinguish an internal LAN origin from an external WAN address.\n\n"
+                        f"**Knowledge Citation:** [{technique_id}]"
+                    )
+                return answer, kb_retriever.filter_grounded_citations([technique_id])
+
             is_private = is_rfc1918_private_ip(source_ip)
             if is_private:
                 if is_bn:
@@ -448,7 +498,7 @@ class DeterministicOfflineProvider(LLMProvider):
                         f"উৎস আইপি `{source_ip}` একটি **RFC 1918 প্রাইভেট নেটওয়ার্ক অ্যাড্রেস**। এটি নিশ্চিত করে যে ট্র্যাফিকটি অভ্যন্তরীণ নেটওয়ার্ক বা লোকাল সেগমেন্ট থেকে উৎপন্ন হয়েছে।\n\n"
                         f"- **হুমকির ধরন:** এটি একটি **অভ্যন্তরীণ হুমকি (Insider Threat)** অথবা ইতিপূর্বে সংক্রামিত কোনো লোকাল ওয়ার্কস্টেশন থেকে ল্যাটারাল মুভমেন্টের চেষ্টা।\n"
                         f"- **করণীয়:** অবিলম্বে উক্ত হোস্টকে 802.1X বা VLAN আইসোলেশনে পাঠান এবং ডিভাইসটির ফরেনসিক স্ক্যান সম্পন্ন করুন।\n\n"
-                        f"**উদ্ধৃতি (Citation):** [{technique_id}] [T1078]"
+                        f"**উদ্ধৃতি (Citation):** [{technique_id}] [T1078.001]"
                     )
                 else:
                     answer = (
@@ -456,9 +506,9 @@ class DeterministicOfflineProvider(LLMProvider):
                         f"The originating IP `{source_ip}` falls within the **RFC 1918 private IPv4 address space** (LAN segment).\n\n"
                         f"- **Threat Classification:** This indicates either an **insider threat** (unauthorized internal user/device) or a **compromised internal host** executing lateral movement within the perimeter.\n"
                         f"- **Recommended Action:** Immediately quarantine the host port via 802.1X / VLAN isolation and inspect DHCP and endpoint EDR telemetry.\n\n"
-                        f"**Knowledge Citation:** [{technique_id}] [T1078]"
+                        f"**Knowledge Citation:** [{technique_id}] [T1078.001]"
                     )
-                return answer, [technique_id, "T1078"]
+                return answer, kb_retriever.filter_grounded_citations([technique_id, "T1078.001"])
             else:
                 if is_bn:
                     answer = (
@@ -519,7 +569,7 @@ class DeterministicOfflineProvider(LLMProvider):
                     f"**প্রহরী এআই বিশ্লেষণ (প্রস্তাবিত পদক্ষেপ):**\n\n"
                     f"নিরাপত্তা সুরক্ষায় নিচের ৪টি পদক্ষেপ অবিলম্বে গ্রহণ করুন:\n\n"
                     f"1. **পেরিমিটার ব্লকিং:** আইপি `{source_ip}` কে এজ ফায়ারওয়ালে ব্লক করুন অথবা কনসোলে 'Approve Defense' ক্লিক করুন।\n"
-                    f"2. **ক্রেডেনশিয়াল সুরক্ষা:** ব্যবহারকারী `{username}` অ্যাকাউন্টে সেশন রিভোকে করুন এবং MFA সক্রিয় করুন।\n"
+                    f"2. **ক্রেডেনশিয়াল সুরক্ষা:** ব্যবহারকারী `{username}` অ্যাকাউন্টে সেশন রিভোক করুন এবং MFA সক্রিয় করুন।\n"
                     f"3. **নেটওয়ার্ক অনুসন্ধান:** `{source_ip}` থেকে অন্য কোনো সার্ভারে ট্র্যাফিক গিয়েছে কিনা অডিট লগে যাচাই করুন।\n"
                     f"4. **ডিকয় পর্যবেক্ষণ:** হানিপটের টেলিমেট্রি নজরদারিতে রাখুন।\n\n"
                     f"**উদ্ধৃতি (Citation):** [{technique_id}] [{cwe_id}]"

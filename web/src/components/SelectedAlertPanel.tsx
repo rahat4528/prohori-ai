@@ -61,7 +61,19 @@ export const SelectedAlertPanel: React.FC<SelectedAlertPanelProps> = ({
 }) => {
   const isBn = globalLanguage === "bn";
   const [isRetriaging, setIsRetriaging] = useState<boolean>(false);
-  const [narrativeLang, setNarrativeLang] = useState<"en" | "bn">(globalLanguage);
+  const [narrativeLangOverride, setNarrativeLangOverride] = useState<{
+    eventId?: string;
+    globalLang: "en" | "bn";
+    lang: "en" | "bn";
+  } | null>(null);
+  const narrativeLang: "en" | "bn" =
+    narrativeLangOverride &&
+    narrativeLangOverride.eventId === event?.id &&
+    narrativeLangOverride.globalLang === globalLanguage
+      ? narrativeLangOverride.lang
+      : globalLanguage;
+  const setNarrativeLang = (lang: "en" | "bn") =>
+    setNarrativeLangOverride({ eventId: event?.id, globalLang: globalLanguage, lang });
 
   // Firewall copy state
   const [copiedPlatform, setCopiedPlatform] = useState<string | null>(null);
@@ -125,7 +137,8 @@ export const SelectedAlertPanel: React.FC<SelectedAlertPanelProps> = ({
     event.details?.source_ip ||
     event.details?.attacker_ip ||
     event.details?.client_ip ||
-    "192.168.1.189";
+    event.details?.target_host ||
+    "unknown";
 
   const targetResource = sourceIp;
   const actionKey = `${event.id}_${targetResource}`;
@@ -147,7 +160,10 @@ export const SelectedAlertPanel: React.FC<SelectedAlertPanelProps> = ({
     narrativeLang === "bn"
   );
 
-  const confidenceScore = Math.round((event.analyst?.confidence || 0.94) * 100);
+  const confidenceScore =
+    typeof event.analyst?.confidence === "number"
+      ? Math.round(event.analyst.confidence * 100)
+      : null;
 
   // Beginner breakdown & IP info
   const breakdown = getBeginnerIncidentBreakdown(event, globalLanguage);
@@ -587,7 +603,13 @@ export const SelectedAlertPanel: React.FC<SelectedAlertPanelProps> = ({
                   gap: "4px"
                 }}
               >
-                <span>{confidenceScore}% {isBn ? "নিশ্চয়তা" : "CONFIDENCE"}</span>
+                <span>
+                  {confidenceScore !== null
+                    ? `${confidenceScore}% ${isBn ? "নিশ্চয়তা" : "CONFIDENCE"}`
+                    : isBn
+                    ? "স্কোর নির্ধারিত নয়"
+                    : "UNSCORED"}
+                </span>
                 <InfoTooltip term="Confidence Score" isBn={isBn} size={11} />
               </span>
             </div>
@@ -1349,7 +1371,7 @@ export const SelectedAlertPanel: React.FC<SelectedAlertPanelProps> = ({
               <div><strong>Raw Type:</strong> {event.type}</div>
               <div><strong>ISO Timestamp:</strong> {event.ts}</div>
               <div><strong>Severity:</strong> {event.severity}</div>
-              <div><strong>Confidence:</strong> {event.analyst?.confidence ?? 0.94}</div>
+              <div><strong>Confidence:</strong> {event.analyst?.confidence ?? "N/A"}</div>
             </div>
 
             {/* Raw JSON Code Viewer */}

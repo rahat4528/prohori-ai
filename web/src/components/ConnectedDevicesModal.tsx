@@ -45,9 +45,9 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
   devices,
   currentDeviceId,
   globalLanguage,
-  localIp = "192.168.1.104",
-  defaultGateway = "192.168.1.1",
-  subnet = "192.168.1.0/24",
+  localIp = "",
+  defaultGateway = "",
+  subnet = "",
   onRefresh,
   onTriggerLanScan
 }) => {
@@ -180,7 +180,7 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
     return isBn ? "ওয়াই-ফাইয়ে যুক্ত কম্পিউটার বা ডিভাইস" : "Computer / Device on Your Wi-Fi";
   };
 
-  const networkAccessUrl = `http://${localIp}:3000`;
+  const networkAccessUrl = localIp ? `http://${localIp}:3000` : (isBn ? "অনুপলব্ধ" : "Not detected");
 
   const filterTabs: Array<{ id: DeviceFilterTab; label: string; count: number }> = [
     { id: "all", label: isBn ? "সব ডিভাইস" : "All Devices", count: devices.length },

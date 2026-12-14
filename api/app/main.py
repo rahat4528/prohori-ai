@@ -39,9 +39,9 @@ if str(root_dir) not in sys.path:
 
 from analyst.agents.advisor import response_advisor
 from analyst.agents.triage import TriageAgent, triage_agent
+from analyst.providers import refresh_all_providers, set_sovereignty_mode
 from analyst.providers.offline import DeterministicOfflineProvider
 from analyst.redaction import redact_data, redact_string
-from knowledge.retriever import kb_retriever
 from sensors.ip_utils import extract_client_ip, is_trusted_https_request
 
 from . import database
@@ -56,7 +56,7 @@ from .auth import (
 from .config import settings
 from .connection_mgr import ws_manager
 from .database import check_db_health, get_db, init_db
-from .db_models import BlockedIPRecord, EventRecord, IncidentRecord
+from .db_models import BlockedIPRecord, EventRecord, IncidentRecord, SystemSettingRecord
 from .models import (
     ConnectedDeviceListResponse,
     DeviceRegisterRequest,
@@ -118,6 +118,19 @@ def _compute_event_fingerprint(source: str, event_type: str, details: dict[str, 
     )
     raw = "|".join(identity_fields)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+async def _restore_persisted_sovereignty() -> None:
+    """Restore persisted local/cloud sovereignty setting from DB across server restarts."""
+    try:
+        async with database.AsyncSessionLocal() as session:
+            setting = await session.get(SystemSettingRecord, "sovereignty_mode")
+            if setting and setting.value in ("local", "cloud"):
+                set_sovereignty_mode(setting.value)
+                refresh_all_providers()
+                logger.info(f"Restored persisted sovereignty mode: {setting.value}")
+    except Exception as e:
+        logger.debug(f"Could not restore persisted sovereignty mode: {e}")
 
 
 async def _restore_persisted_denylist() -> None:
@@ -191,6 +204,7 @@ async def lifespan(app: FastAPI):
         logger.info("Fail-closed authentication active via X-API-Key and signed HttpOnly session cookie.")
     try:
         await init_db()
+        await _restore_persisted_sovereignty()
         await _restore_persisted_denylist()
     except Exception as e:
         logger.warning(f"Initial DB connection could not be established: {e}. Will retry on requests.")
@@ -438,18 +452,6 @@ async def healthz():
         "database": "connected" if db_ok else "unreachable",
         "version": settings.APP_VERSION
     }
-
-
-@app.get("/knowledge/{doc_id}", tags=["Knowledge Base Grounding"])
-async def get_root_knowledge_doc(
-    doc_id: str,
-    _: str = Depends(verify_api_key),
-):
-    """Retrieve full grounding document by technique or vulnerability ID (e.g. T1110.001, CVE-2023-38606)."""
-    doc = kb_retriever.get_document_by_id(doc_id)
-    if not doc:
-        raise HTTPException(status_code=404, detail=f"Document '{doc_id}' not found")
-    return doc
 
 
 
@@ -758,11 +760,27 @@ async def get_event(
 )
 async def reset_demo(
     db: AsyncSession = Depends(get_db),
-    _: None = Depends(verify_api_key),
+    operator_principal: str = Depends(verify_api_key),
 ):
-    """Clear events and incidents so the stage demo can start with an empty alert list."""
+    """Clear events and incidents while recording an append-only audit checkpoint preserving chain integrity."""
+    cleared_events = (await db.execute(select(func.count(EventRecord.id)))).scalar_one()
+    cleared_incidents = (await db.execute(select(func.count(IncidentRecord.id)))).scalar_one()
     await db.execute(delete(EventRecord))
     await db.execute(delete(IncidentRecord))
+    await record_audit_entry(
+        session=db,
+        action_type="DEMO_STATE_RESET",
+        actor=f"HUMAN_OPERATOR ({operator_principal})",
+        model_used="SYSTEM_CONTROL",
+        verdict={
+            "cleared_events": int(cleared_events),
+            "cleared_incidents": int(cleared_incidents),
+            "note": "Audit trail preserved in append-only hash chain across telemetry reset.",
+        },
+        human_approved=True,
+        operator_id=operator_principal,
+        commit=False,
+    )
     await db.commit()
     _recent_fingerprints.clear()
     await ws_manager.broadcast({"type": "demo_reset"})

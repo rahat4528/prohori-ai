@@ -33,10 +33,11 @@ export function generateClientSideAnalystAnswer(
     details.source_ip ||
     details.attacker_ip ||
     details.client_ip ||
-    "192.168.1.189";
-  const username = details.username_tried || details.username || "admin";
-  const attempts = details.attempts_in_window || 7;
-  const surface = details.simulated_surface || details.path || "/admin/login";
+    details.target_host ||
+    "unknown";
+  const username = details.username_tried || details.username || "unknown";
+  const attempts = details.attempts_in_window ?? "unknown";
+  const surface = details.simulated_surface || details.path || "unspecified endpoint";
 
   let techniqueId = "T1110.001";
   let techniqueName = "Brute Force: Password Guessing";
@@ -242,7 +243,7 @@ The adversary attempted repeated unauthorized permutations trapped by Prohori's 
 নিরাপত্তা সুরক্ষায় নিচের ৪টি পদক্ষেপ অবিলম্বে গ্রহণ করুন:
 
 1. **পেরিমিটার ব্লকিং:** আইপি \`${sourceIp}\` কে এজ ফায়ারওয়ালে ব্লক করুন অথবা কনসোলে 'Approve Defense' ক্লিক করুন।
-2. **ক্রেডেনশিয়াল সুরক্ষা:** ব্যবহারকারী \`${username}\` অ্যাকাউন্টে সেশন রিভোকে করুন এবং MFA সক্রিয় করুন।
+2. **ক্রেডেনশিয়াল সুরক্ষা:** ব্যবহারকারী \`${username}\` অ্যাকাউন্টে সেশন রিভোক করুন এবং MFA সক্রিয় করুন।
 3. **নেটওয়ার্ক অনুসন্ধান:** \`${sourceIp}\` থেকে অন্য কোনো সার্ভারে ট্র্যাফিক গিয়েছে কিনা অডিট লগে যাচাই করুন।
 4. **ডিকয় পর্যবেক্ষণ:** হানিপটের টেলিমেট্রি নজরদারিতে রাখুন।
 

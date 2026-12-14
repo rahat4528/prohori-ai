@@ -18,13 +18,16 @@ interface AuditLogDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   apiBase: string;
+  globalLanguage?: "en" | "bn";
 }
 
 export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({
   isOpen,
   onClose,
-  apiBase
+  apiBase,
+  globalLanguage = "en"
 }) => {
+  const isBn = globalLanguage === "bn";
   const [logs, setLogs] = useState<AuditEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -137,14 +140,16 @@ export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({
             <div>
               <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                 <h2 style={{ fontSize: "16px", fontWeight: 800, color: "var(--navy)", margin: 0 }}>
-                  IMMUTABLE AUDIT LOG
+                  {isBn ? "অপরিবর্তনীয় অডিট লগ" : "HASH-CHAINED AUDIT LOG"}
                 </h2>
                 <span className="badge" style={{ background: "var(--navy-alpha-12)", color: "var(--navy)", border: "1px solid var(--navy-alpha-25)" }}>
-                  RESPONSIBLE AI VERIFIED
+                  {isBn ? "দায়িত্বশীল এআই যাচাইকৃত" : "RESPONSIBLE AI VERIFIED"}
                 </span>
               </div>
               <span style={{ fontSize: "13px", color: "var(--navy-alpha-75)" }}>
-                অপরিবর্তনীয় অডিট ট্রেইল ও ক্রিপ্টোগ্রাফিক টাইমস্ট্যাম্প
+                {isBn
+                  ? "অপরিবর্তনীয় অডিট ট্রেইল ও SHA-256 হ্যাশ-চেইন টাইমস্ট্যাম্প"
+                  : "Append-only audit trail with SHA-256 hash chaining"}
               </span>
             </div>
           </div>
@@ -154,17 +159,17 @@ export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({
               onClick={handleExportJson}
               className="btn btn-secondary-cream"
               style={{ fontSize: "13px", padding: "6px 12px", minHeight: "36px" }}
-              title="Export complete audit trail to JSON for regulatory compliance"
+              title={isBn ? "অডিট ট্রেইল JSON হিসেবে ডাউনলোড করুন" : "Export complete audit trail to JSON for regulatory compliance"}
             >
               <Download size={14} />
-              <span>Export Audit Trail</span>
+              <span>{isBn ? "JSON এক্সপোর্ট" : "Export Audit Trail"}</span>
             </button>
             <button
               onClick={onClose}
               className="btn btn-secondary-cream"
               style={{ padding: "6px 10px", minHeight: "36px" }}
-              title="Close audit log (Esc)"
-              aria-label="Close"
+              title={isBn ? "বন্ধ করুন (Esc)" : "Close audit log (Esc)"}
+              aria-label={isBn ? "বন্ধ করুন" : "Close"}
             >
               <X size={18} />
             </button>
@@ -178,12 +183,16 @@ export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Filter audit entries by action, operator, model, or verdict..."
+            placeholder={
+              isBn
+                ? "অ্যাকশন, অপারেটর, মডেল বা সিদ্ধান্ত দিয়ে অডিট খুঁজুন..."
+                : "Filter audit entries by action, operator, model, or verdict..."
+            }
             className="input-control"
             style={{ flex: 1, padding: "8px 12px", height: "38px", fontSize: "14px" }}
           />
           <span style={{ fontSize: "13px", color: "var(--navy-alpha-75)" }} className="font-mono">
-            {filteredLogs.length} entries
+            {filteredLogs.length} {isBn ? "টি এন্ট্রি" : "entries"}
           </span>
         </div>
 
@@ -191,11 +200,11 @@ export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({
         <div style={{ flex: 1, overflowY: "auto", padding: "16px 22px" }}>
           {loading ? (
             <div style={{ textAlign: "center", padding: "40px", color: "var(--navy-alpha-75)", fontSize: "15px" }}>
-              Loading audit logs from database...
+              {isBn ? "ডেটাবেস থেকে অডিট লগ লোড হচ্ছে..." : "Loading audit logs from database..."}
             </div>
           ) : filteredLogs.length === 0 ? (
             <div style={{ textAlign: "center", padding: "40px", color: "var(--navy-alpha-75)", fontSize: "15px" }}>
-              No audit records matching your criteria.
+              {isBn ? "মিলে যাওয়া কোনো অডিট রেকর্ড পাওয়া যায়নি।" : "No audit records matching your criteria."}
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
@@ -234,12 +243,12 @@ export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({
                       {log.human_approved ? (
                         <span className="badge" style={{ background: "var(--coral)", color: "var(--navy)", border: "1px solid var(--coral)" }}>
                           <UserCheck size={12} style={{ marginRight: "3px" }} />
-                          HUMAN APPROVED
+                          {isBn ? "মানব অনুমোদিত" : "HUMAN APPROVED"}
                         </span>
                       ) : (
                         <span className="badge" style={{ background: "var(--navy-alpha-15)", color: "var(--navy)", border: "1px solid var(--navy-alpha-30)" }}>
                           <Bot size={12} style={{ marginRight: "3px" }} />
-                          AUTONOMOUS TRIAGE
+                          {isBn ? "স্বয়ংক্রিয় ট্রায়াজ" : "AUTONOMOUS TRIAGE"}
                         </span>
                       )}
                       <span style={{ fontSize: "12px", color: "var(--navy-alpha-75)" }} className="font-mono">

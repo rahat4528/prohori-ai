@@ -130,7 +130,8 @@ export function getBeginnerIncidentBreakdown(
     event.details?.source_ip ||
     event.details?.attacker_ip ||
     event.details?.client_ip ||
-    "192.168.1.189";
+    event.details?.target_host ||
+    "unknown";
   const isPrivate = isRfc1918PrivateIp(sourceIp);
   const type = event.type || "";
 
@@ -390,7 +391,20 @@ export interface IpFriendlyInfo {
 
 export function getIpFriendlyInfo(ip: string, lang: "en" | "bn"): IpFriendlyInfo {
   const isBn = lang === "bn";
-  const cleanIp = ip.trim() || "192.168.1.189";
+  const cleanIp = ip.trim() || "unknown";
+  if (cleanIp === "unknown") {
+    return {
+      ip: "unknown",
+      typeLabel: isBn ? "উৎস আইপি অনুপস্থিত" : "Source IP Not Recorded",
+      isPrivate: false,
+      simpleMeaning: isBn
+        ? "এই ইভেন্টের টেলিমেট্রিতে কোনো উৎস আইপি ঠিকানা উল্লেখ করা হয়নি।"
+        : "No originating IP address was provided in this event's telemetry details.",
+      dangerContext: isBn
+        ? "উৎস আইপি ছাড়া স্বয়ংক্রিয়ভাবে লোকাল বা বাহ্যিক নেটওয়ার্ক নির্ধারণ করা যায় না।"
+        : "Without a source IP, origin classification (LAN vs WAN) cannot be inferred."
+    };
+  }
   const isPrivate = isRfc1918PrivateIp(cleanIp);
 
   if (isPrivate) {

@@ -223,14 +223,14 @@ async def ask_analyst(
     return AskResponse(**answer_dict)
 
 
-@router.post("/ask/stream", summary="Stream natural-language response from AI SOC Analyst via SSE")
+@router.post("/ask/stream", summary="Simulated SSE token-chunk streaming response from AI SOC Analyst")
 async def ask_analyst_stream(
     payload: AskRequest,
     request: Request,
     db: AsyncSession = Depends(get_db),
     _: str = Depends(verify_api_key),
 ):
-    """Answer natural language security questions with Server-Sent Events (SSE) streaming."""
+    """Simulated SSE token-chunk streaming endpoint over completed analyst answers."""
     _enforce_ask_rate_limit(request)
     stmt = select(EventRecord).order_by(desc(EventRecord.ts)).limit(10)
     result = await db.execute(stmt)
@@ -262,16 +262,18 @@ async def ask_analyst_stream(
     lang = answer_dict.get("language", "en")
 
     async def event_generator():
+        yield f"data: {json.dumps({'chunk': '', 'done': False, 'streaming_mode': 'simulated_chunked'})}\n\n"
         tokens = full_answer.split(" ")
         for i, token in enumerate(tokens):
             chunk = token + (" " if i < len(tokens) - 1 else "")
             payload_data = {"chunk": chunk, "done": False}
             yield f"data: {json.dumps(payload_data)}\n\n"
-            await asyncio.sleep(0.015)
+            await asyncio.sleep(0.005)
 
         final_data = {
             "chunk": "",
             "done": True,
+            "streaming_mode": "simulated_chunked",
             "question": payload.query,
             "answer": full_answer,
             "citations": citations,
@@ -287,7 +289,8 @@ async def ask_analyst_stream(
         headers={
             "Cache-Control": "no-cache",
             "Connection": "keep-alive",
-            "X-Accel-Buffering": "no"
+            "X-Accel-Buffering": "no",
+            "X-Streaming-Mode": "simulated-chunked",
         }
     )
 

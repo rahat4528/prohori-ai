@@ -8,7 +8,7 @@ import logging
 import re
 from typing import Any
 
-from analyst.providers import LLMProvider, get_llm_provider
+from analyst.providers import LLMProvider, get_llm_provider, register_provider_consumer
 from analyst.providers.offline import DeterministicOfflineProvider
 from analyst.redaction import redact_data, redact_string, sanitize_for_analyst
 from knowledge.retriever import kb_retriever
@@ -54,15 +54,16 @@ class AnalystAssistant:
         details = redact_data(target_event.get("details", {}))
         query_terms = f"{clean_question} {event_type} {json.dumps(details)}"
 
-        # Retrieve matching knowledge items
+        # Retrieve matching knowledge items and ground every citation against KB
         retrieved_docs = kb_retriever.retrieve(query_terms, top_k=3)
         citations = [doc["id"] for doc in retrieved_docs]
 
-        # Ensure event's known MITRE citation is in citations list if available
+        # Ensure event's known MITRE citation is included only if present in curated KB
         event_analyst = target_event.get("analyst", {}) or {}
         event_mitre = event_analyst.get("mitre_technique")
-        if event_mitre and event_mitre not in citations:
+        if event_mitre:
             citations.insert(0, event_mitre)
+        citations = kb_retriever.filter_grounded_citations(citations)
 
         # Format referenced event IDs
         referenced_event_ids = []
@@ -85,14 +86,12 @@ class AnalystAssistant:
                 target_lang=target_lang,
                 retrieved_docs=retrieved_docs
             )
-            for cid in cited_ids:
-                if cid not in citations:
-                    citations.append(cid)
+            grounded_citations = kb_retriever.filter_grounded_citations(citations + cited_ids)
             return {
                 "question": clean_question,
                 "answer": answer_text,
                 "language": target_lang,
-                "citations": citations,
+                "citations": grounded_citations,
                 "referenced_event_ids": referenced_event_ids,
                 "provider": active_provider,
                 "model": active_model
@@ -142,6 +141,7 @@ Cite relevant MITRE ATT&CK techniques (e.g. [T1110.001], [T1499.002]) or CVEs.
 
         try:
             answer_text = await self.provider.generate(prompt, system_prompt=system_prompt)
+            grounded_citations = kb_retriever.filter_grounded_citations(citations)
         except Exception as e:
             logger.warning(f"Error generating answer with LLM ({e}), falling back to deterministic RAG engine.")
             offline_prov = DeterministicOfflineProvider()
@@ -152,9 +152,7 @@ Cite relevant MITRE ATT&CK techniques (e.g. [T1110.001], [T1499.002]) or CVEs.
                 target_lang=target_lang,
                 retrieved_docs=retrieved_docs
             )
-            for cid in cited_ids:
-                if cid not in citations:
-                    citations.append(cid)
+            grounded_citations = kb_retriever.filter_grounded_citations(citations + cited_ids)
             active_provider = "deterministic-offline-rag (fallback)"
             active_model = "deterministic-rules-stix2.1"
 
@@ -162,7 +160,7 @@ Cite relevant MITRE ATT&CK techniques (e.g. [T1110.001], [T1499.002]) or CVEs.
             "question": clean_question,
             "answer": answer_text,
             "language": target_lang,
-            "citations": citations,
+            "citations": grounded_citations,
             "referenced_event_ids": referenced_event_ids,
             "provider": active_provider,
             "model": active_model
@@ -170,3 +168,4 @@ Cite relevant MITRE ATT&CK techniques (e.g. [T1110.001], [T1499.002]) or CVEs.
 
 
 analyst_assistant = AnalystAssistant()
+register_provider_consumer(analyst_assistant)

@@ -131,3 +131,13 @@ class BlockedIPRecord(Base):
     active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True, index=True)
 
 
+class SystemSettingRecord(Base):
+    """Persisted operator configuration state (e.g. sovereignty mode) across restarts."""
+    __tablename__ = "system_settings"
+
+    key: Mapped[str] = mapped_column(String(80), primary_key=True)
+    value: Mapped[str] = mapped_column(String(255), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC))
+
+
+

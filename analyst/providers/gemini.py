@@ -27,7 +27,10 @@ class GeminiProvider(LLMProvider):
         if is_cloud_egress_blocked():
             raise PermissionError("External Gemini API egress blocked by local data-sovereignty policy.")
 
-        url = f"{self.endpoint}?key={self.api_key}"
+        headers = {
+            "x-goog-api-key": self.api_key,
+            "Content-Type": "application/json",
+        }
 
         contents = []
         if system_prompt:
@@ -45,7 +48,7 @@ class GeminiProvider(LLMProvider):
         }
 
         async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.post(url, json=payload)
+            resp = await client.post(self.endpoint, json=payload, headers=headers)
             if resp.status_code != 200:
                 raise RuntimeError(f"Gemini API returned {resp.status_code}: {resp.text}")
             data = resp.json()

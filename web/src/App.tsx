@@ -184,7 +184,13 @@ export const App: React.FC = () => {
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [selectedEvent, setSelectedEvent] = useState<SecurityEvent | null>(null);
   const [wsConnected, setWsConnected] = useState<boolean>(false);
-  const [globalLanguage, setGlobalLanguage] = useState<"en" | "bn">("en");
+  const [globalLanguage, setGlobalLanguage] = useState<"en" | "bn">(() => {
+    try {
+      return typeof window !== "undefined" && localStorage.getItem("prohori_lang") === "bn" ? "bn" : "en";
+    } catch {
+      return "en";
+    }
+  });
   const [approvedMap, setApprovedMap] = useState<Record<string, AuditConfirmation>>({});
   const [isAuditOpen, setIsAuditOpen] = useState<boolean>(false);
   const [isPitchDeckOpen, setIsPitchDeckOpen] = useState<boolean>(false);
@@ -202,9 +208,9 @@ export const App: React.FC = () => {
   const [connectedDevices, setConnectedDevices] = useState<ConnectedDevice[]>([]);
   const [isDevicesModalOpen, setIsDevicesModalOpen] = useState<boolean>(false);
   const [currentDeviceId] = useState<string>(() => getDeviceId());
-  const [localIp, setLocalIp] = useState<string>("127.0.0.1");
+  const [localIp, setLocalIp] = useState<string>("");
   const [defaultGateway, setDefaultGateway] = useState<string | null>(null);
-  const [subnet, setSubnet] = useState<string>("192.168.1.0/24");
+  const [subnet, setSubnet] = useState<string>("");
 
   // Authentication & honest demo/offline state tracking
   const [authRequired, setAuthRequired] = useState<boolean>(false);
@@ -216,6 +222,18 @@ export const App: React.FC = () => {
 
   const wsRef = useRef<WebSocket | null>(null);
   const demoIndexRef = useRef<number>(0);
+
+  // Sync persisted language choice and document <html lang> attribute
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = globalLanguage;
+    }
+    try {
+      if (typeof window !== "undefined") {
+        localStorage.setItem("prohori_lang", globalLanguage);
+      }
+    } catch {}
+  }, [globalLanguage]);
 
   // Responsive mobile detector
   useEffect(() => {
@@ -576,7 +594,7 @@ export const App: React.FC = () => {
   }, [backendOffline]);
 
   // 4. Toggle Data Sovereignty Mode
-  const handleToggleSovereignty = async () => {
+  const handleToggleSovereignty = useCallback(async () => {
     const nextMode = isLocalSovereignty ? "cloud" : "local";
     try {
       const resp = await fetch(`${API_BASE}/sovereignty/toggle`, {
@@ -593,12 +611,14 @@ export const App: React.FC = () => {
         const data = await resp.json();
         setIsLocalSovereignty(nextMode === "local");
         setActiveProvider(String(data.active_llm_backend || (nextMode === "local" ? "deterministic-offline-rag" : "cloud-hybrid")));
+      } else {
+        setUiStatusError(`Failed to toggle sovereignty mode (HTTP ${resp.status}).`);
       }
     } catch (e) {
       console.error("Failed to toggle sovereignty:", e);
       setUiStatusError("Failed to toggle sovereignty mode: backend unreachable.");
     }
-  };
+  }, [isLocalSovereignty]);
 
   // 5. Retriage Event
   const handleRetriage = async (eventId: string) => {
@@ -726,9 +746,12 @@ export const App: React.FC = () => {
       } else if (e.key === "?" || (e.shiftKey && e.key === "/")) {
         e.preventDefault();
         setIsShortcutsOpen((prev) => !prev);
-      } else if (e.shiftKey && (e.key === "D" || e.key === "S")) {
+      } else if (e.shiftKey && e.key === "D") {
         e.preventDefault();
         handleTriggerDemo();
+      } else if (e.shiftKey && e.key === "S") {
+        e.preventDefault();
+        handleToggleSovereignty();
       } else if (e.shiftKey && e.key === "A") {
         e.preventDefault();
         setIsAuditOpen((prev) => !prev);
@@ -748,7 +771,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handleTriggerDemo, handleResetDemo]);
+  }, [handleTriggerDemo, handleResetDemo, handleToggleSovereignty]);
 
   const isBn = globalLanguage === "bn";
   const hasDemoSamples = events.some((ev) => Boolean(ev.isDemoSample));
@@ -995,7 +1018,15 @@ export const App: React.FC = () => {
             }}
           >
             <Lock size={12} />
-            <span>Controls: Zero packet egress in sovereignty mode</span>
+            <span>
+              {isBn
+                ? isLocalSovereignty
+                  ? "সার্বভৌমত্ব নিয়ন্ত্রণ: ক্লাউডে কোনো ডেটা পাঠানো হচ্ছে না"
+                  : "হাইব্রিড ক্লাউড মোড সক্রিয়"
+                : isLocalSovereignty
+                ? "Controls: Zero cloud packet egress in sovereignty mode"
+                : "Controls: Cloud-hybrid egress enabled by operator"}
+            </span>
           </span>
           <span
             className="badge"
@@ -1029,7 +1060,7 @@ export const App: React.FC = () => {
             style={{ color: "var(--coral)", textDecoration: "none", display: "flex", alignItems: "center", gap: "6px", fontWeight: 700 }}
           >
             <BookOpen size={14} />
-            <span>Interactive API Docs</span>
+            <span>{isBn ? "API ডকুমেন্টেশন" : "Interactive API Docs"}</span>
           </a>
           <button
             onClick={() => setIsRawDrawerOpen(true)}
@@ -1055,6 +1086,7 @@ export const App: React.FC = () => {
         isOpen={isAuditOpen}
         onClose={() => setIsAuditOpen(false)}
         apiBase={API_BASE}
+        globalLanguage={globalLanguage}
       />
 
       <PitchDeckModal

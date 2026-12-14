@@ -64,9 +64,9 @@ HTML_PRESENTATION = """<!DOCTYPE html>
     <div class="card">
       <h2>1. The Problem: Cybersecurity Talent Crisis in Emerging Nations <span class="tag">0:00 - 0:30</span></h2>
       <ul>
-        <li>85% of Bangladeshi SMEs, banks, and government offices cannot afford a dedicated 24/7 Security Operations Center.</li>
-        <li>SOC analysts are scarce, burned out, and cost $40k–$100k/year each; Mean-Time-To-Understand (MTTU) is 45 minutes per alert.</li>
-        <li><strong>Data Sovereignty Crisis:</strong> Existing cloud SOC solutions export sensitive national security logs to overseas servers, violating data sovereignty.</li>
+        <li>Many SMEs, institutions, and regional organizations lack round-the-clock internal Security Operations Center automation.</li>
+        <li>Dedicated 24/7 SOC staffing is expensive, and alert triage delays make it harder for lean teams to act quickly.</li>
+        <li><strong>Data Sovereignty Crisis:</strong> External cloud SOC platforms export sensitive internal security telemetry outside local infrastructure.</li>
       </ul>
       <div class="callout">Impact: Emerging market infrastructure is unprotected against automated cyber threats.</div>
     </div>
@@ -88,16 +88,16 @@ HTML_PRESENTATION = """<!DOCTYPE html>
         <li>Simulated adversary attacks the Honeypot with brute force; WebSocket pushes alert instantly to console.</li>
         <li>Operator asks in native Bangla: <em>"কী ঘটেছে? কতটা বিপজ্জনক?"</em></li>
         <li>AI Analyst streams answer in natural Bengali, citing MITRE [T1110.001] and weakness [CWE-307].</li>
-        <li>Recommends firewall perimeter block. Operator approves (Human-in-the-Loop) &rarr; verified in Immutable Audit Trail.</li>
+        <li>Recommends firewall perimeter block. Operator approves (Human-in-the-Loop) &rarr; verified in Hash-Chained Audit Trail.</li>
       </ul>
-      <div class="callout">KPI: Alert understanding drops from 45 minutes to 3 seconds.</div>
+      <div class="callout">Goal: Automated deterministic triage + MITRE/CVE lookup immediately on telemetry ingest.</div>
     </div>
 
     <div class="card">
       <h2>4. AI-Native Reference Architecture & Grounding <span class="tag">2:00 - 2:30</span></h2>
       <ul>
         <li><strong>Sensors:</strong> Deception Honeypot, API Abuse Guard, Allowlisted Asset Scanner.</li>
-        <li><strong>Storage:</strong> PostgreSQL + pgvector for high-dimensional semantic search.</li>
+        <li><strong>Storage &amp; Knowledge Base:</strong> PostgreSQL / SQLite storage with deterministic token-overlap retrieval over 31 curated MITRE ATT&amp;CK, CVE, and CWE documents.</li>
         <li><strong>Agents:</strong> Triage Agent, Correlation Agent, and Response Advisor.</li>
         <li><strong>PII Redaction:</strong> Mandatory scrubbing of passwords, JWTs, and API tokens prior to LLM reasoning.</li>
       </ul>

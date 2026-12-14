@@ -54,7 +54,7 @@ async def test_fail_closed_when_key_unset_and_not_demo_mode(monkeypatch, setup_a
             ("GET", "/audit"),
             ("GET", "/ratelimiter/denylist"),
             ("GET", "/sovereignty/status"),
-            ("GET", "/knowledge/T1110.001"),
+            ("GET", "/audit/verify"),
             ("POST", "/events"),
             ("POST", "/analyst/ask"),
         ]:
@@ -115,8 +115,8 @@ async def test_auth_matrix_and_cookie_session_flow(monkeypatch, setup_auth_db):
             ("GET", "/devices", None),
             ("GET", "/analyst/incidents", None),
             ("GET", "/analyst/knowledge/T1110.001", None),
-            ("GET", "/knowledge/T1110.001", None),
             ("GET", "/audit", None),
+            ("GET", "/audit/verify", None),
             ("GET", "/ratelimiter/denylist", None),
             ("GET", "/sovereignty/status", None),
             ("GET", "/pitchdeck", None),

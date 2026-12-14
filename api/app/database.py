@@ -1,6 +1,6 @@
 """
 Database Engine & Async Session Management for Prohori AI
-Automatically activates pgvector on Postgres and creates tables.
+Supports PostgreSQL in production and automatic SQLite fallback in local dev/test mode.
 """
 
 import logging
@@ -64,18 +64,27 @@ AsyncSessionLocal = async_sessionmaker(
 )
 
 
+async def _ensure_schema_columns(conn: Any) -> None:
+    """Apply lightweight additive column migrations for existing local SQLite/Postgres databases."""
+    dialect = conn.dialect.name
+    for col_name, col_type in (("prev_hash", "VARCHAR(64)"), ("entry_hash", "VARCHAR(64)")):
+        try:
+            await conn.execute(text(f"SELECT {col_name} FROM audit_logs LIMIT 1"))
+        except Exception:
+            if dialect == "postgresql":
+                await conn.execute(text(f"ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS {col_name} {col_type}"))
+            else:
+                await conn.execute(text(f"ALTER TABLE audit_logs ADD COLUMN {col_name} {col_type}"))
+
+
 async def init_db() -> None:
-    """Initialize database schemas, extensions, and tables with automatic SQLite fallback."""
+    """Initialize database schemas and tables with automatic SQLite fallback."""
     global engine, AsyncSessionLocal
     try:
         async with engine.begin() as conn:
-            # If PostgreSQL, enable pgvector extension
-            if conn.dialect.name == "postgresql":
-                logger.info("Enabling pgvector extension on Postgres...")
-                await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector;"))
-
             # Create tables
             await conn.run_sync(Base.metadata.create_all)
+            await _ensure_schema_columns(conn)
             logger.info("Database schema initialized successfully.")
     except Exception as e:
         err_msg = str(e).lower()
@@ -90,6 +99,7 @@ async def init_db() -> None:
             )
             async with engine.begin() as conn:
                 await conn.run_sync(Base.metadata.create_all)
+                await _ensure_schema_columns(conn)
             logger.info("SQLite database initialized successfully at prohori.db.")
         else:
             logger.error(f"Error initializing database: {e}")

@@ -9,7 +9,7 @@ import logging
 import re
 from typing import Any
 
-from analyst.providers import LLMProvider, get_llm_provider
+from analyst.providers import LLMProvider, get_llm_provider, register_provider_consumer
 from analyst.redaction import sanitize_for_analyst
 from knowledge.retriever import kb_retriever
 
@@ -91,28 +91,26 @@ Return a single JSON object with these exact keys:
                 raise ValueError(f"Invalid JSON returned by LLM: {json_err}") from json_err
 
             # Step 5: Strict Grounding Validation against Knowledge Base
-            known_kb_ids = {doc.doc_id for doc in kb_retriever.documents}
-            raw_citations = triage_result.get("citations", [])
-            valid_citations = []
-            for cit in raw_citations:
-                clean_cit = str(cit).strip().strip("[]")
-                if clean_cit in known_kb_ids:
-                    valid_citations.append(clean_cit)
-                else:
-                    logger.warning(f"Filtered ungrounded citation '{cit}' not found in knowledge base.")
+            known_kb_ids = kb_retriever.known_doc_ids()
+            fallback_id = retrieved_docs[0]["id"] if retrieved_docs else None
+            triage_result["citations"] = kb_retriever.filter_grounded_citations(
+                triage_result.get("citations", []),
+                fallback=fallback_id,
+            )
 
-            # If no valid citations remain, fallback to top retrieved RAG document
-            if not valid_citations and retrieved_docs:
-                valid_citations = [retrieved_docs[0]["id"]]
-
-            triage_result["citations"] = valid_citations
+            # Clamp confidence into [0.0, 1.0]
+            try:
+                raw_conf = float(triage_result.get("confidence", 0.7))
+                triage_result["confidence"] = round(max(0.0, min(1.0, raw_conf)), 2)
+            except (TypeError, ValueError):
+                triage_result["confidence"] = 0.7
 
             # Reconcile mitre_technique with knowledge base
             mitre_val = str(triage_result.get("mitre_technique", "")).strip().strip("[]")
             if mitre_val and mitre_val not in known_kb_ids:
-                fallback_id = retrieved_docs[0]["id"] if retrieved_docs else "T1110.001"
-                logger.warning(f"Reconciling ungrounded mitre_technique '{mitre_val}' to '{fallback_id}'")
-                triage_result["mitre_technique"] = fallback_id
+                default_mitre = fallback_id or "T1110.001"
+                logger.warning(f"Reconciling ungrounded mitre_technique '{mitre_val}' to '{default_mitre}'")
+                triage_result["mitre_technique"] = default_mitre
             elif not mitre_val and retrieved_docs:
                 triage_result["mitre_technique"] = retrieved_docs[0]["id"]
 
@@ -128,6 +126,10 @@ Return a single JSON object with these exact keys:
             offline_prov = DeterministicOfflineProvider()
             offline_raw = await offline_prov.generate(prompt, system_prompt="json")
             fallback_dict = json.loads(offline_raw)
+            fallback_dict["citations"] = kb_retriever.filter_grounded_citations(
+                fallback_dict.get("citations", []),
+                fallback="T1110.001",
+            )
             fallback_dict["provider"] = "deterministic-offline-rag (fallback)"
             fallback_dict["model"] = "deterministic-rules-stix2.1"
             fallback_dict["fallback_reason"] = f"LLM unavailable or invalid output: {str(e)}"
@@ -135,4 +137,5 @@ Return a single JSON object with these exact keys:
 
 
 triage_agent = TriageAgent()
+register_provider_consumer(triage_agent)
 

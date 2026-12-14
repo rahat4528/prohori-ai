@@ -49,7 +49,7 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
   };
 
   const handleApproveAction = async () => {
-    const targetIp = event.details?.source_ip || event.details?.target_host || "192.168.1.189";
+    const targetIp = event.details?.source_ip || event.details?.target_host || "unknown";
     setApproving(true);
     try {
       const resp = await fetch(`${apiBase}/audit/approve`, {

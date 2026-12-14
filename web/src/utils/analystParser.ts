@@ -196,7 +196,10 @@ export function getIpClassification(ip: string): {
  * Builds separate, production-ready firewall rules for Linux iptables, Linux UFW, and Cisco Edge ACL
  */
 export function generateFirewallCommands(ip: string): FirewallCommand[] {
-  const cleanIp = ip.trim() || "192.168.1.189";
+  const cleanIp = ip.trim();
+  if (!cleanIp || cleanIp === "unknown") {
+    return [];
+  }
   return [
     {
       platform: "iptables",
@@ -240,7 +243,7 @@ export function parseAnalystResponse(
   eventCitations: string[],
   isBn: boolean = false
 ): ParsedAnalystResponse {
-  const targetIp = eventIp || "192.168.1.189";
+  const targetIp = eventIp || "unknown";
   const ipMeta = getIpClassification(targetIp);
 
   // Extract Verdict title

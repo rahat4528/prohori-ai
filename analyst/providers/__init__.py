@@ -1,8 +1,17 @@
 """
 Prohori AI - LLM Provider Factory & Sovereignty Egress Gate
+
+Sovereignty semantics for `LLM_PROVIDER`:
+- Default policy is local-first (`local_mode=True`, `cloud_egress_blocked=True`) unless
+  `LLM_PROVIDER` is explicitly `"gemini"` / `"groq"`, or `SOVEREIGNTY_MODE=cloud`,
+  or persisted operator state restores `"cloud"`.
+- Under `LLM_PROVIDER=auto`, local mode resolves `DeterministicOfflineProvider` (or
+  Ollama if `LOCAL_LLM_BACKEND=ollama`); once cloud egress is enabled via `/sovereignty/toggle`,
+  `auto` resolves `Gemini -> Groq -> Ollama -> DeterministicOfflineProvider`.
 """
 
 import os
+from typing import Any
 
 from .base import LLMProvider
 from .gemini import GeminiProvider
@@ -10,12 +19,38 @@ from .groq import GroqProvider
 from .offline import DeterministicOfflineProvider
 from .ollama import OllamaProvider
 
+
+def _initial_is_local() -> bool:
+    explicit_mode = os.getenv("SOVEREIGNTY_MODE", "").strip().lower()
+    if explicit_mode == "cloud":
+        return False
+    if explicit_mode == "local":
+        return True
+    return os.getenv("LLM_PROVIDER", "offline").lower() not in ("gemini", "groq")
+
+
 # Canonical shared sovereignty state enforced across all LLM providers & API routes
 SOVEREIGNTY_STATE: dict[str, bool] = {
-    "local_mode": os.getenv("LLM_PROVIDER", "offline").lower() not in ("gemini", "groq"),
-    "cloud_egress_blocked": os.getenv("LLM_PROVIDER", "offline").lower() not in ("gemini", "groq"),
+    "local_mode": _initial_is_local(),
+    "cloud_egress_blocked": _initial_is_local(),
     "pii_redaction_enforced": True,
 }
+
+_PROVIDER_CONSUMERS: list[Any] = []
+
+
+def register_provider_consumer(consumer: Any) -> None:
+    """Register an agent or assistant singleton whose provider refreshes on sovereignty toggle."""
+    if consumer not in _PROVIDER_CONSUMERS:
+        _PROVIDER_CONSUMERS.append(consumer)
+
+
+def refresh_all_providers() -> None:
+    """Reload providers across all registered agent/assistant singletons."""
+    for consumer in _PROVIDER_CONSUMERS:
+        refresh_fn = getattr(consumer, "refresh_provider", None)
+        if callable(refresh_fn):
+            refresh_fn()
 
 
 def is_cloud_egress_blocked() -> bool:
@@ -80,6 +115,8 @@ __all__ = [
     "SOVEREIGNTY_STATE",
     "get_llm_provider",
     "is_cloud_egress_blocked",
+    "refresh_all_providers",
+    "register_provider_consumer",
     "set_sovereignty_mode",
 ]
 

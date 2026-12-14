@@ -7,27 +7,8 @@
     <link rel="apple-touch-icon" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#14213D" />
-    <meta name="description" content="Self-hostable, bilingual (Bangla-English) AI SOC analyst detecting network threats in &lt;35ms with MITRE ATT&amp;CK RAG and human-in-the-loop defense containment." />
+    <meta name="description" content="Self-hostable, bilingual (Bangla-English) AI SOC analyst with MITRE ATT&amp;CK / CVE grounding and human-in-the-loop defense containment." />
     <title>Prohori AI (প্রহরী) — Autonomous AI SOC Analyst Console</title>
-    <script>
-      // Prevent localhost collision: aggressively unregister any legacy service workers & clear caches from past projects
-      if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.getRegistrations().then(function(registrations) {
-          for (let registration of registrations) {
-            registration.unregister();
-            console.log('[Prohori AI] Unregistered stale legacy service worker:', registration);
-          }
-        }).catch(function() {});
-      }
-      if ('caches' in window) {
-        caches.keys().then(function(names) {
-          for (let name of names) {
-            caches.delete(name);
-            console.log('[Prohori AI] Cleared stale cache storage:', name);
-          }
-        }).catch(function() {});
-      }
-    </script>
   </head>
   <body>
     <div id="root"></div>

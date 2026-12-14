@@ -14,14 +14,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from analyst.agents.triage import triage_agent
 from analyst.ask import analyst_assistant
-from analyst.providers import SOVEREIGNTY_STATE, set_sovereignty_mode
+from analyst.providers import SOVEREIGNTY_STATE, refresh_all_providers, set_sovereignty_mode
 from sensors.ip_utils import extract_client_ip
 
-from ..audit import AuditEntryResponse, AuditRecordModel, record_audit_entry
+from ..audit import (
+    AuditEntryResponse,
+    AuditRecordModel,
+    record_audit_entry,
+    verify_audit_chain,
+)
 from ..auth import verify_api_key
 from ..connection_mgr import ws_manager
 from ..database import get_db
-from ..db_models import BlockedIPRecord, IncidentRecord
+from ..db_models import BlockedIPRecord, IncidentRecord, SystemSettingRecord
 from ..network_discovery import is_lan_scan_enabled
 
 if TYPE_CHECKING:
@@ -98,10 +103,21 @@ async def get_audit_trail(
             citations=r.citations or [],
             verdict=r.verdict or {},
             human_approved=r.human_approved,
-            operator_id=r.operator_id
+            operator_id=r.operator_id,
+            prev_hash=r.prev_hash,
+            entry_hash=r.entry_hash,
         )
         for r in records
     ]
+
+
+@router.get("/audit/verify", summary="Verify SHA-256 hash-chain integrity of audit log")
+async def verify_audit_integrity(
+    db: AsyncSession = Depends(get_db),
+    _: str = Depends(verify_api_key),
+):
+    """Verify append-only SHA-256 hash chain continuity across persisted audit log records."""
+    return await verify_audit_chain(db)
 
 
 @router.post("/audit/approve", summary="Human-in-the-Loop Countermeasure Approval")
@@ -300,16 +316,25 @@ async def sovereignty_status(_: str = Depends(verify_api_key)):
 async def toggle_sovereignty(
     payload: ToggleSovereigntyRequest,
     db: AsyncSession = Depends(get_db),
-    _: None = Depends(verify_api_key),
+    operator_principal: str = Depends(verify_api_key),
 ):
-    """Toggle between offline/local mode (Ollama / offline RAG) and cloud LLM mode live."""
+    """Toggle between offline/local mode (Ollama / offline RAG) and cloud LLM mode, persisted in DB."""
     mode = payload.mode.lower()
     new_state = set_sovereignty_mode(mode)
+    refresh_all_providers()
     triage_agent.refresh_provider()
     analyst_assistant.refresh_provider()
 
+    existing_setting = await db.get(SystemSettingRecord, "sovereignty_mode")
+    if existing_setting:
+        existing_setting.value = mode
+        existing_setting.updated_at = datetime.now(UTC)
+    else:
+        db.add(SystemSettingRecord(key="sovereignty_mode", value=mode))
+    await db.commit()
+
     if mode == "local":
-        message = "Data sovereignty active: Cloud egress blocked. Using local model."
+        message = "Data sovereignty active: Cloud egress blocked. Using local engine."
     else:
         message = "Cloud mode enabled: External LLM APIs permitted."
 
@@ -317,10 +342,11 @@ async def toggle_sovereignty(
         await record_audit_entry(
             session=db,
             action_type="SOVEREIGNTY_MODE_CHANGED",
-            actor="SECURITY_OPERATOR",
+            actor=f"SECURITY_OPERATOR ({operator_principal})",
             model_used=triage_agent.provider.provider_name,
             verdict={"mode": mode, "cloud_egress_blocked": new_state["cloud_egress_blocked"]},
             human_approved=True,
+            operator_id=operator_principal,
         )
     except Exception:
         pass

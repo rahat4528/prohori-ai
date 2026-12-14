@@ -1,8 +1,7 @@
 """
-Prohori AI - RAG Knowledge Base Retriever
-Defensive intelligence retrieval over MITRE ATT&CK, NVD CVE, and CWE datasets.
-Supports in-memory cosine/keyword similarity and pgvector integration.
-Guarantees 100% offline functionality.
+Prohori AI - Curated Security Knowledge Base Retriever
+Deterministic token-overlap retrieval over curated MITRE ATT&CK, NVD CVE, and CWE datasets
+(31 curated documents). Guarantees 100% offline functionality without external vector stores.
 """
 
 import math
@@ -80,17 +79,24 @@ class KnowledgeRetriever:
 
         scored_docs = []
         for doc in self.documents:
+            doc_id_lower = doc.doc_id.lower()
+            title_tokens = self._tokenize(doc.title)
             doc_tokens = self._tokenize(f"{doc.title} {doc.content} {doc.mitigation}")
             intersection = query_tokens.intersection(doc_tokens)
 
-            # Jaccard + token frequency scoring
+            # Overlap scoring
             score = len(intersection) / math.sqrt(len(query_tokens) * len(doc_tokens) + 1e-6)
 
-            # Boost exact ID matches (e.g. T1110, CVE-2021)
+            # Boost exact ID matches or delimited sub-technique/year prefixes (avoid 'cve'/'cwe' matching everything)
             for token in query_tokens:
-                if token in doc.doc_id.lower():
+                has_digit = any(ch.isdigit() for ch in token)
+                if token == doc_id_lower:
+                    score += 0.8
+                elif has_digit and len(token) >= 4 and (
+                    doc_id_lower.startswith(f"{token}.") or doc_id_lower.startswith(f"{token}-")
+                ):
                     score += 0.5
-                if token in doc.title.lower():
+                if len(token) >= 4 and token in title_tokens:
                     score += 0.2
 
             if score > min_score:
@@ -124,6 +130,26 @@ class KnowledgeRetriever:
                     "metadata": doc.metadata
                 }
         return None
+
+    def known_doc_ids(self) -> set[str]:
+        """Return canonical uppercase set of all indexed knowledge base document IDs."""
+        return {doc.doc_id for doc in self.documents}
+
+    def filter_grounded_citations(self, citations: list[Any], fallback: str | None = None) -> list[str]:
+        """Strip any citation ID not present verbatim in the curated knowledge base."""
+        known = self.known_doc_ids()
+        upper_map = {doc_id.upper(): doc_id for doc_id in known}
+        grounded: list[str] = []
+        for item in citations or []:
+            clean = str(item or "").strip().strip("[]").upper()
+            canonical = upper_map.get(clean)
+            if canonical and canonical not in grounded:
+                grounded.append(canonical)
+        if not grounded and fallback:
+            fb_canonical = upper_map.get(fallback.strip().strip("[]").upper())
+            if fb_canonical:
+                grounded.append(fb_canonical)
+        return grounded
 
 
 

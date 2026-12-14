@@ -9,6 +9,7 @@ import asyncio
 import logging
 import os
 import secrets
+from collections import deque
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Any
@@ -27,6 +28,12 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] [DIS
 logger = logging.getLogger("prohori.discovery")
 
 _background_tasks: set[asyncio.Task[Any]] = set()
+_FAILED_DISCOVERY_QUEUE: deque[dict[str, Any]] = deque(maxlen=200)
+_EMIT_STATUS: dict[str, Any] = {
+    "last_emit_status": "never",
+    "last_emit_at": None,
+    "last_emit_error": None,
+}
 _scan_limiter = SlidingWindowRateLimiter(
     window_seconds=int(os.getenv("DISCOVERY_SCAN_WINDOW_SEC", "60")),
     max_requests=int(os.getenv("DISCOVERY_SCAN_MAX_REQUESTS", "10")),
@@ -96,61 +103,82 @@ class ScanRequest(BaseModel):
         return v
 
 
+async def _post_discovery_payload(client: httpx.AsyncClient, url: str, payload: dict[str, Any], headers: dict[str, str]) -> bool:
+    for attempt in range(2):
+        try:
+            resp = await client.post(url, json=payload, headers=headers)
+            if resp.status_code in (200, 201):
+                _EMIT_STATUS["last_emit_status"] = "ok"
+                _EMIT_STATUS["last_emit_at"] = datetime.now(UTC).isoformat()
+                _EMIT_STATUS["last_emit_error"] = None
+                return True
+            _EMIT_STATUS["last_emit_status"] = "error"
+            _EMIT_STATUS["last_emit_at"] = datetime.now(UTC).isoformat()
+            _EMIT_STATUS["last_emit_error"] = f"HTTP {resp.status_code}"
+        except Exception as e:
+            _EMIT_STATUS["last_emit_status"] = "error"
+            _EMIT_STATUS["last_emit_at"] = datetime.now(UTC).isoformat()
+            _EMIT_STATUS["last_emit_error"] = str(e)
+            if attempt == 0:
+                await asyncio.sleep(0.3)
+    return False
+
+
 async def emit_discovery_events(scan_results: dict):
-    """Emit open_port and cve_match events to Event API."""
+    """Emit open_port and cve_match events to Event API with retry and queue tracking."""
     target = scan_results["target"]
-    url = f"{EVENT_API_URL}/events"
+    url = f"{EVENT_API_URL.rstrip('/')}/events"
     headers = {"Content-Type": "application/json"}
     api_key = os.getenv("PROHORI_API_KEY")
     if api_key:
         headers["X-API-Key"] = api_key
 
-    async with httpx.AsyncClient(timeout=4.0) as client:
-        for svc in scan_results["services"]:
-            # 1. Emit open_port / service_identified event
-            open_port_payload = {
+    pending_payloads: list[dict[str, Any]] = []
+    while _FAILED_DISCOVERY_QUEUE:
+        pending_payloads.append(_FAILED_DISCOVERY_QUEUE.popleft())
+
+    for svc in scan_results["services"]:
+        pending_payloads.append({
+            "source": "scanner",
+            "severity": "low",
+            "type": "open_port",
+            "details": {
+                "target_host": target,
+                "port": svc["port"],
+                "protocol": svc["protocol"],
+                "service": svc["service"],
+                "banner": svc["banner"],
+                "allowlist_verified": True,
+                "ts": datetime.now(UTC).isoformat(),
+            },
+        })
+        for cve in svc.get("cve_matches", []):
+            pending_payloads.append({
                 "source": "scanner",
-                "severity": "low",
-                "type": "open_port",
+                "severity": cve["severity"],
+                "type": "cve_match",
                 "details": {
                     "target_host": target,
                     "port": svc["port"],
-                    "protocol": svc["protocol"],
                     "service": svc["service"],
-                    "banner": svc["banner"],
-                    "allowlist_verified": True,
-                    "ts": datetime.now(UTC).isoformat()
-                }
-            }
-            try:
-                await client.post(url, json=open_port_payload, headers=headers)
-            except Exception as e:
-                logger.warning(f"Failed to post open_port event: {e}")
+                    "cve_id": cve["cve_id"],
+                    "cve_name": cve["name"],
+                    "cvss": cve["cvss"],
+                    "description": cve["description"],
+                    "mitigation": cve["mitigation"],
+                    "matched_banner": cve["matched_banner"],
+                    "ts": datetime.now(UTC).isoformat(),
+                },
+            })
 
-            # 2. Emit cve_match events if vulnerabilities found
-            for cve in svc.get("cve_matches", []):
-                cve_payload = {
-                    "source": "scanner",
-                    "severity": cve["severity"],
-                    "type": "cve_match",
-                    "details": {
-                        "target_host": target,
-                        "port": svc["port"],
-                        "service": svc["service"],
-                        "cve_id": cve["cve_id"],
-                        "cve_name": cve["name"],
-                        "cvss": cve["cvss"],
-                        "description": cve["description"],
-                        "mitigation": cve["mitigation"],
-                        "matched_banner": cve["matched_banner"],
-                        "ts": datetime.now(UTC).isoformat()
-                    }
-                }
-                try:
-                    await client.post(url, json=cve_payload, headers=headers)
-                    logger.info(f"Emitted CVE match event [{cve['cve_id']}] for {target}:{svc['port']}")
-                except Exception as e:
-                    logger.warning(f"Failed to post cve_match event: {e}")
+    async with httpx.AsyncClient(timeout=4.0) as client:
+        for idx, payload in enumerate(pending_payloads):
+            ok = await _post_discovery_payload(client, url, payload, headers)
+            if not ok:
+                logger.error(f"Failed emitting discovery event '{payload.get('type')}' to {url}; queueing.")
+                for rem in pending_payloads[idx:]:
+                    _FAILED_DISCOVERY_QUEUE.append(rem)
+                break
 
 
 @app.post("/scan", summary="Perform defensive port & vulnerability scan on allowlisted host")
@@ -204,5 +232,13 @@ async def get_allowlist(_: None = Depends(verify_discovery_api_key)):
 
 @app.get("/healthz")
 async def healthz():
-    return {"status": "ok", "sensor": "discovery", "allowlist_enforced": True}
+    return {
+        "status": "ok",
+        "sensor": "discovery",
+        "allowlist_enforced": True,
+        "last_emit_status": _EMIT_STATUS["last_emit_status"],
+        "last_emit_at": _EMIT_STATUS["last_emit_at"],
+        "last_emit_error": _EMIT_STATUS["last_emit_error"],
+        "queued_events": len(_FAILED_DISCOVERY_QUEUE),
+    }
 

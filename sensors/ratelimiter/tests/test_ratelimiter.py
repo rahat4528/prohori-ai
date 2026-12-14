@@ -236,5 +236,72 @@ async def test_p1_10_exact_exempt_path_offense_ttl_and_proxy_body_limit(monkeypa
         assert oversized.status_code == 413
         ws_resp = await proxy_client.get("/stream", headers={"Upgrade": "websocket"})
         assert ws_resp.status_code == 426
+        health = await proxy_client.get("/healthz")
+        assert health.status_code == 200
+        health_body = health.json()
+        assert "last_emit_status" in health_body
+        assert "last_emit_at" in health_body
+        assert "last_emit_error" in health_body
+
+
+def test_ratelimiter_websocket_proxy_relay_and_throttling(monkeypatch):
+    """Part 2 §2.5: /stream proxies real WebSocket traffic when allowed and blocks abusive IPs."""
+    import asyncio
+
+    from starlette.testclient import TestClient
+    from starlette.websockets import WebSocketDisconnect
+
+    from sensors.ratelimiter import main as rl_main
+
+    sent_to_upstream: list[str] = []
+
+    class _FakeUpstreamWS:
+        subprotocol = None
+
+        def __init__(self):
+            self._yielded = False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def send(self, msg: str) -> None:
+            sent_to_upstream.append(msg)
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self) -> str:
+            if not self._yielded:
+                self._yielded = True
+                return '{"type":"upstream_ping"}'
+            await asyncio.sleep(5)
+            raise StopAsyncIteration
+
+    def _fake_connect(*args, **kwargs):
+        return _FakeUpstreamWS()
+
+    rl_main.limiter.reset()
+    monkeypatch.setattr(rl_main.websockets, "connect", _fake_connect)
+    monkeypatch.setattr(rl_main.limiter, "max_requests", 1)
+
+    try:
+        with TestClient(rl_main.app) as client:
+            with client.websocket_connect("/stream") as ws:
+                msg = ws.receive_text()
+                assert "upstream_ping" in msg
+                ws.send_text("hello-upstream")
+
+            assert "hello-upstream" in sent_to_upstream
+
+            # Second immediate WebSocket connection exceeds max_requests=1 -> blocked before accept
+            with pytest.raises(WebSocketDisconnect):
+                with client.websocket_connect("/stream"):
+                    pass
+    finally:
+        rl_main.limiter.reset()
+
 
 

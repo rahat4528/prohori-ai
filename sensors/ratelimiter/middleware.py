@@ -29,7 +29,8 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         limiter: SlidingWindowRateLimiter | None = None,
         event_api_url: str = "http://localhost:8000",
         event_callback: Callable[[dict], Any] | None = None,
-        exempt_paths: list[str] | None = None
+        exempt_paths: list[str] | None = None,
+        emit_status: dict[str, Any] | None = None,
     ):
         super().__init__(app)
         self.limiter = limiter or SlidingWindowRateLimiter()
@@ -38,6 +39,15 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         self.exempt_paths = exempt_paths or ["/healthz", "/docs", "/openapi.json", "/stream"]
         self.exempt_paths_set = {p.rstrip("/") or "/" for p in self.exempt_paths}
         self._bg_tasks: set[asyncio.Task[Any]] = set()
+        self.emit_status: dict[str, Any] = (
+            emit_status
+            if emit_status is not None
+            else {
+                "last_emit_status": "never",
+                "last_emit_at": None,
+                "last_emit_error": None,
+            }
+        )
 
     def get_client_ip(self, request: Request) -> str:
         return extract_client_ip(request, default_host="127.0.0.1")
@@ -79,14 +89,26 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             headers["X-API-Key"] = api_key
         try:
             async with httpx.AsyncClient(timeout=2.0) as client:
-                await client.post(
+                resp = await client.post(
                     f"{self.event_api_url}/events",
                     json=event_payload,
                     headers=headers,
                 )
-                logger.info(f"Emitted ratelimiter event for {ip} -> {decision.escalation}")
+                if resp.status_code in (200, 201):
+                    self.emit_status["last_emit_status"] = "ok"
+                    self.emit_status["last_emit_at"] = datetime.now(UTC).isoformat()
+                    self.emit_status["last_emit_error"] = None
+                    logger.info(f"Emitted ratelimiter event for {ip} -> {decision.escalation}")
+                else:
+                    self.emit_status["last_emit_status"] = "error"
+                    self.emit_status["last_emit_at"] = datetime.now(UTC).isoformat()
+                    self.emit_status["last_emit_error"] = f"HTTP {resp.status_code}"
+                    logger.error(f"Ratelimiter event emit returned HTTP {resp.status_code}")
         except Exception as e:
-            logger.warning(f"Could not forward ratelimiter event to {self.event_api_url}: {e}")
+            self.emit_status["last_emit_status"] = "error"
+            self.emit_status["last_emit_at"] = datetime.now(UTC).isoformat()
+            self.emit_status["last_emit_error"] = str(e)
+            logger.error(f"Could not forward ratelimiter event to {self.event_api_url}: {e}")
 
     async def dispatch(self, request: Request, call_next) -> Response:
         path = request.url.path

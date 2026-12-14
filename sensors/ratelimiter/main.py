@@ -1,22 +1,27 @@
 """
 Prohori AI - Standalone API Abuse Guard Service (Reverse Proxy / Edge Filter)
 DEFENSIVE LAB COMPONENT.
-Intercepts incoming traffic, enforces sliding-window rate limits and escalation,
-emits security events to the Prohori Event API, and enforces bounded request body sizes.
-
-Note on WebSockets: Standalone HTTP proxy does not terminate WebSocket upgrades; connect
-real-time `/stream` clients directly to the upstream API service.
+Intercepts incoming HTTP and WebSocket `/stream` traffic, enforces sliding-window rate limits
+and escalation, emits security events to the Prohori Event API, and enforces bounded request sizes.
 """
 
+import logging
 import os
+from typing import Any
 
+import anyio
 import httpx
-from fastapi import FastAPI, Request
+import websockets
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
+from sensors.ip_utils import extract_client_ip
+
 from .limiter import build_configured_limiter
 from .middleware import RateLimitMiddleware
+
+logger = logging.getLogger("prohori.ratelimiter.proxy")
 
 HOP_BY_HOP_HEADERS = {
     "host",
@@ -44,23 +49,34 @@ MAX_PROXY_BODY_BYTES = int(os.getenv("MAX_PROXY_BODY_BYTES", str(1024 * 1024)))
 # Unified limiter factory shared with API default_limiter
 limiter = build_configured_limiter(default_max_requests=60)
 
+_EMIT_STATUS: dict[str, Any] = {
+    "last_emit_status": "never",
+    "last_emit_at": None,
+    "last_emit_error": None,
+}
+
 # Apply abuse guard middleware
 app.add_middleware(
     RateLimitMiddleware,
     limiter=limiter,
     event_api_url=EVENT_API_URL,
-    exempt_paths=["/healthz", "/guard/status"]
+    exempt_paths=["/healthz", "/guard/status"],
+    emit_status=_EMIT_STATUS,
 )
 
 
 @app.get("/healthz")
 async def healthz():
-    """Standalone sensor liveness check (independent of upstream availability)."""
+    """Standalone sensor liveness check with telemetry emission status."""
     return {
         "status": "ok",
         "sensor": "ratelimiter",
         "active_blocks": len(limiter.blocks),
         "active_denylist": len(limiter.denylist),
+        "ws_proxying": "enabled",
+        "last_emit_status": _EMIT_STATUS["last_emit_status"],
+        "last_emit_at": _EMIT_STATUS["last_emit_at"],
+        "last_emit_error": _EMIT_STATUS["last_emit_error"],
     }
 
 
@@ -74,8 +90,87 @@ async def guard_status():
         "max_body_bytes": MAX_PROXY_BODY_BYTES,
         "active_blocks": len(limiter.blocks),
         "active_denylist": len(limiter.denylist),
-        "ws_proxying": "not_supported_use_upstream_stream_directly",
+        "ws_proxying": "enabled",
+        "last_emit_status": _EMIT_STATUS["last_emit_status"],
+        "last_emit_at": _EMIT_STATUS["last_emit_at"],
+        "last_emit_error": _EMIT_STATUS["last_emit_error"],
     }
+
+
+def _upstream_ws_url(path: str = "/stream") -> str:
+    base = UPSTREAM_URL.rstrip("/")
+    if base.startswith("https://"):
+        ws_base = "wss://" + base[len("https://"):]
+    elif base.startswith("http://"):
+        ws_base = "ws://" + base[len("http://"):]
+    else:
+        ws_base = f"ws://{base}"
+    return f"{ws_base}{path}"
+
+
+@app.websocket("/stream")
+async def proxy_websocket_stream(websocket: WebSocket):
+    """Rate-limited bidirectional WebSocket proxy to upstream `/stream`."""
+    client_ip = extract_client_ip(websocket, default_host="127.0.0.1")
+    decision = limiter.evaluate(client_ip, "/stream")
+    if not decision.allowed:
+        await websocket.close(code=1008)
+        return
+
+    upstream_url = _upstream_ws_url("/stream")
+    forward_headers: dict[str, str] = {}
+    for hdr_name in ("origin", "cookie", "x-api-key", "sec-websocket-protocol"):
+        val = websocket.headers.get(hdr_name)
+        if val:
+            forward_headers[hdr_name] = val
+
+    requested_subprotos = [
+        p.strip()
+        for p in (websocket.headers.get("sec-websocket-protocol") or "").split(",")
+        if p.strip()
+    ]
+
+    try:
+        async with websockets.connect(
+            upstream_url,
+            additional_headers=forward_headers,
+            subprotocols=requested_subprotos or None,  # type: ignore[arg-type]
+            open_timeout=5.0,
+        ) as upstream_ws:
+            await websocket.accept(subprotocol=getattr(upstream_ws, "subprotocol", None))
+
+            async def _c2u() -> None:
+                try:
+                    while True:
+                        msg = await websocket.receive_text()
+                        await upstream_ws.send(msg)
+                except WebSocketDisconnect:
+                    pass
+
+            async def _u2c() -> None:
+                async for msg in upstream_ws:
+                    if isinstance(msg, bytes):
+                        await websocket.send_bytes(msg)
+                    else:
+                        await websocket.send_text(str(msg))
+
+            async with anyio.create_task_group() as tg:
+                async def _run_c2u() -> None:
+                    await _c2u()
+                    tg.cancel_scope.cancel()
+
+                async def _run_u2c() -> None:
+                    await _u2c()
+                    tg.cancel_scope.cancel()
+
+                tg.start_soon(_run_c2u)
+                tg.start_soon(_run_u2c)
+    except Exception as exc:
+        logger.debug(f"WebSocket proxy closed/rejected for {client_ip}: {exc}")
+        try:
+            await websocket.close(code=1008)
+        except Exception:
+            pass
 
 
 @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"])

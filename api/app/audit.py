@@ -8,7 +8,8 @@ import asyncio
 import hashlib
 import json
 import logging
-from datetime import UTC, datetime
+import weakref
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -21,8 +22,17 @@ from .database import Base
 from .db_models import GUID, CompatibleJSON
 
 logger = logging.getLogger("prohori.audit")
-_AUDIT_CHAIN_LOCK = asyncio.Lock()
+_AUDIT_CHAIN_LOCKS: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = weakref.WeakKeyDictionary()
 GENESIS_HASH = "0" * 64
+
+
+def _get_audit_chain_lock() -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    lock = _AUDIT_CHAIN_LOCKS.get(loop)
+    if lock is None:
+        lock = asyncio.Lock()
+        _AUDIT_CHAIN_LOCKS[loop] = lock
+    return lock
 
 
 class AuditRecordModel(Base):
@@ -111,17 +121,23 @@ async def record_audit_entry(
     commit: bool = True,
 ) -> AuditRecordModel:
     """Append a hash-chained entry to the audit log."""
-    async with _AUDIT_CHAIN_LOCK:
+    async with _get_audit_chain_lock():
         prev_stmt = (
-            select(AuditRecordModel.entry_hash)
+            select(AuditRecordModel.entry_hash, AuditRecordModel.ts)
             .where(AuditRecordModel.entry_hash.is_not(None))
             .order_by(AuditRecordModel.ts.desc())
             .limit(1)
         )
-        prev_hash = (await session.execute(prev_stmt)).scalar_one_or_none() or GENESIS_HASH
+        prev_row = (await session.execute(prev_stmt)).first()
+        prev_hash = prev_row[0] if prev_row and prev_row[0] else GENESIS_HASH
 
         entry_id = uuid4()
         ts_now = datetime.now(UTC)
+        if prev_row and prev_row[1] is not None:
+            prev_ts = prev_row[1]
+            prev_ts_utc = prev_ts.replace(tzinfo=UTC) if prev_ts.tzinfo is None else prev_ts.astimezone(UTC)
+            if ts_now <= prev_ts_utc:
+                ts_now = prev_ts_utc + timedelta(microseconds=1)
         clean_citations = citations or []
         entry_hash = compute_audit_entry_hash(
             prev_hash,

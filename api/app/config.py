@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     # Alert engine & retention guardrails
     EVENT_RETENTION_MAX: int = 5000
     ALERT_DEDUP_WINDOW_SEC: int = 10
-    INGEST_MAX_EVENTS_PER_MIN: int = 1200
+    INGEST_MAX_EVENTS_PER_MIN: int = 3000
 
     @property
     def async_database_url(self) -> str:

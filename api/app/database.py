@@ -8,6 +8,7 @@ from collections.abc import AsyncGenerator
 from typing import Any
 
 from sqlalchemy import event, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 from sqlalchemy.pool import NullPool, StaticPool
@@ -15,6 +16,14 @@ from sqlalchemy.pool import NullPool, StaticPool
 from .config import settings
 
 logger = logging.getLogger("prohori.db")
+
+
+def redact_database_url(raw_url: str) -> str:
+    """Mask database credentials in connection strings before logging."""
+    try:
+        return make_url(raw_url).render_as_string(hide_password=True)
+    except Exception:
+        return "<database-url>"
 
 
 class Base(DeclarativeBase):
@@ -31,15 +40,18 @@ def _build_engine(db_url: str) -> AsyncEngine:
             "poolclass": StaticPool if is_memory else NullPool,
         }
         eng = create_async_engine(db_url, **kwargs)
+        wal_configured = False
 
         @event.listens_for(eng.sync_engine, "connect")
         def _set_sqlite_pragmas(dbapi_conn: Any, _conn_record: Any) -> None:
+            nonlocal wal_configured
             cursor = dbapi_conn.cursor()
             try:
                 cursor.execute("PRAGMA busy_timeout=30000")
-                if not is_memory:
+                if not is_memory and not wal_configured:
                     cursor.execute("PRAGMA journal_mode=WAL")
                     cursor.execute("PRAGMA synchronous=NORMAL")
+                    wal_configured = True
             finally:
                 cursor.close()
 
@@ -89,7 +101,8 @@ async def init_db() -> None:
     except Exception as e:
         err_msg = str(e).lower()
         if "connection" in err_msg or "refused" in err_msg or "connect" in err_msg:
-            logger.warning(f"PostgreSQL unreachable at {settings.DATABASE_URL}. Falling back gracefully to local SQLite: sqlite+aiosqlite:///prohori.db")
+            safe_url = redact_database_url(settings.DATABASE_URL)
+            logger.warning(f"PostgreSQL unreachable at {safe_url}. Falling back gracefully to local SQLite: sqlite+aiosqlite:///prohori.db")
             engine = _build_engine("sqlite+aiosqlite:///prohori.db")
             AsyncSessionLocal = async_sessionmaker(
                 bind=engine,

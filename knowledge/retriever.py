@@ -20,6 +20,9 @@ class KnowledgeDoc:
     content: str
     mitigation: str
     metadata: dict[str, Any]
+    doc_id_lower: str = ""
+    title_tokens: frozenset[str] = frozenset()
+    doc_tokens: frozenset[str] = frozenset()
 
 
 class KnowledgeRetriever:
@@ -67,6 +70,12 @@ class KnowledgeRetriever:
                 metadata={"name": cwe["name"]}
             ))
 
+        # Precompute lowercased IDs & token sets once at startup instead of re-tokenizing per query
+        for doc in self.documents:
+            doc.doc_id_lower = doc.doc_id.lower()
+            doc.title_tokens = frozenset(self._tokenize(doc.title))
+            doc.doc_tokens = frozenset(self._tokenize(f"{doc.title} {doc.content} {doc.mitigation}"))
+
     def _tokenize(self, text: str) -> set:
         tokens = re.findall(r"\b[a-zA-Z0-9_\-\.]{2,}\b", text.lower())
         return set(tokens)
@@ -79,9 +88,9 @@ class KnowledgeRetriever:
 
         scored_docs = []
         for doc in self.documents:
-            doc_id_lower = doc.doc_id.lower()
-            title_tokens = self._tokenize(doc.title)
-            doc_tokens = self._tokenize(f"{doc.title} {doc.content} {doc.mitigation}")
+            doc_id_lower = doc.doc_id_lower
+            title_tokens = doc.title_tokens
+            doc_tokens = doc.doc_tokens
             intersection = query_tokens.intersection(doc_tokens)
 
             # Overlap scoring

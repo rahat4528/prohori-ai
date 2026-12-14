@@ -6,6 +6,7 @@ Exposes autonomous triage, 'Ask the Analyst', and incident correlation.
 import asyncio
 import json
 import logging
+import weakref
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -37,7 +38,18 @@ router = APIRouter(prefix="/analyst", tags=["AI SOC Analyst"])
 
 _VALID_SEVERITIES = {e.value for e in EventSeverity}
 _VALID_SOURCES = {e.value for e in EventSource}
-_CORRELATE_LOCK = asyncio.Lock()
+_CORRELATE_LOCKS_BY_LOOP: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, list[asyncio.Lock]] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _get_correlate_lock(key: str) -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    shards = _CORRELATE_LOCKS_BY_LOOP.get(loop)
+    if shards is None:
+        shards = [asyncio.Lock() for _ in range(32)]
+        _CORRELATE_LOCKS_BY_LOOP[loop] = shards
+    return shards[hash(key) % len(shards)]
 
 
 def normalize_severity(raw_severity: Any, fallback: str = "medium") -> str:
@@ -320,32 +332,52 @@ def _parse_iso_dt(val: str | None) -> datetime | None:
         return None
 
 
-async def correlate_and_persist_incidents(db: AsyncSession, limit: int = 150) -> list[dict[str, Any]]:
+async def correlate_and_persist_incidents(
+    db: AsyncSession,
+    limit: int = 150,
+    target_ip: str | None = None,
+) -> list[dict[str, Any]]:
     """Correlate recent events into persistent incidents (called on write/ingest, never on GET).
     Never overwrites or resurrects RESOLVED incidents; opens a new suffixed incident instead.
     """
-    async with _CORRELATE_LOCK:
-        return await _correlate_and_persist_incidents_locked(db, limit=limit)
+    lock = _get_correlate_lock(target_ip or "__all__")
+    async with lock:
+        return await _correlate_and_persist_incidents_locked(db, limit=limit, target_ip=target_ip)
 
 
-async def _correlate_and_persist_incidents_locked(db: AsyncSession, limit: int = 150) -> list[dict[str, Any]]:
+async def _correlate_and_persist_incidents_locked(
+    db: AsyncSession,
+    limit: int = 150,
+    target_ip: str | None = None,
+) -> list[dict[str, Any]]:
     stmt = select(EventRecord).order_by(desc(EventRecord.ts)).limit(limit)
     records = (await db.execute(stmt)).scalars().all()
-    events: list[dict[str, Any]] = [
-        {
+    events: list[dict[str, Any]] = []
+    for r in records:
+        details = r.details or {}
+        if target_ip is not None:
+            rec_ip = str(details.get("source_ip") or details.get("target_host") or "internal_lab")
+            if rec_ip != target_ip:
+                continue
+        events.append({
             "id": str(r.id),
             "ts": r.ts.isoformat() if r.ts else "",
             "source": r.source,
             "severity": normalize_severity(r.severity, fallback="medium"),
             "type": r.type,
-            "details": r.details or {},
+            "details": details,
             "analyst": r.analyst,
-        }
-        for r in records
-    ]
+        })
+
+    if not events:
+        return []
 
     correlated = correlation_agent.correlate_events(events)
+    if not correlated:
+        return []
+
     output_incidents: list[dict[str, Any]] = []
+    dirty = False
 
     for inc_data in correlated:
         base_inc_id = inc_data["incident_id"]
@@ -392,14 +424,7 @@ async def _correlate_and_persist_incidents_locked(db: AsyncSession, limit: int =
                 event_ids=ev_ids,
             )
             db.add(record)
-            try:
-                await db.commit()
-                await db.refresh(record)
-            except IntegrityError:
-                await db.rollback()
-                record = (await db.execute(open_stmt)).scalars().first()
-                if record is None:
-                    continue
+            dirty = True
         else:
             record.event_count = inc_data["event_count"]
             record.severity = safe_sev
@@ -408,14 +433,21 @@ async def _correlate_and_persist_incidents_locked(db: AsyncSession, limit: int =
             record.first_seen = first_dt or record.first_seen
             record.last_seen = last_dt or record.last_seen
             record.event_ids = ev_ids
-            await db.commit()
-            await db.refresh(record)
+            dirty = True
 
         inc_dict = dict(inc_data)
         inc_dict["incident_id"] = record.incident_id
         inc_dict["severity"] = record.severity
         inc_dict["status"] = record.status
         output_incidents.append(inc_dict)
+
+    if dirty:
+        try:
+            await db.commit()
+        except IntegrityError:
+            await db.rollback()
+            # Concurrent race allocating first incident on same IP; refresh & retry single update cleanly
+            return await _correlate_and_persist_incidents_locked(db, limit=limit, target_ip=target_ip) if len(correlated) == 1 else output_incidents
 
     return output_incidents
 

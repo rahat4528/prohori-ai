@@ -7,8 +7,10 @@ import asyncio
 import hashlib
 import json
 import logging
+import os
 import sys
 import time
+import weakref
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -96,7 +98,20 @@ _background_tasks: set[asyncio.Task[Any]] = set()
 _recent_fingerprints: dict[str, tuple[UUID, float]] = {}
 # Optional explicit Idempotency-Key cache: key -> (event_uuid, created_monotonic)
 _recent_idempotency_keys: dict[str, tuple[UUID, float]] = {}
-_FP_LOCKS: list[asyncio.Lock] = [asyncio.Lock() for _ in range(64)]
+_FP_LOCKS_BY_LOOP: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, list[asyncio.Lock]] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _get_fp_lock(fingerprint: str) -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    shards = _FP_LOCKS_BY_LOOP.get(loop)
+    if shards is None:
+        shards = [asyncio.Lock() for _ in range(64)]
+        _FP_LOCKS_BY_LOOP[loop] = shards
+    return shards[int(fingerprint, 16) % len(shards)]
+# Fast-path skip of DB correlation query when a non-urgent IP is seen once on current engine
+_SEEN_CORRELATION_IPS: set[tuple[int, str]] = set()
 
 
 def _track_task(task: asyncio.Task[Any]) -> asyncio.Task[Any]:
@@ -106,17 +121,26 @@ def _track_task(task: asyncio.Task[Any]) -> asyncio.Task[Any]:
 
 
 def _compute_event_fingerprint(source: str, event_type: str, details: dict[str, Any]) -> str:
-    """Compute a deterministic fingerprint for grouping duplicate rapid alerts."""
-    identity_fields = (
-        source,
-        event_type,
-        str(details.get("source_ip") or details.get("target_host") or ""),
-        str(details.get("target_path") or details.get("path") or ""),
-        str(details.get("port") or ""),
-        str(details.get("cve_id") or ""),
-        str(details.get("username_tried") or ""),
+    """Compute a deterministic fingerprint distinguishing distinct detail payloads while collapsing identical bursts."""
+    volatile_keys = {
+        "ts",
+        "timestamp",
+        "last_seen",
+        "occurrence_count",
+        "attempts_in_window",
+        "fingerprint",
+        "window_seconds",
+        "deduplicated",
+    }
+    distinguishing = {
+        k: v for k, v in details.items() if k not in volatile_keys
+    }
+    raw = json.dumps(
+        {"source": source, "type": event_type, "details": distinguishing},
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
     )
-    raw = "|".join(identity_fields)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
 
 
@@ -292,9 +316,84 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
 app.add_middleware(SecurityHeadersMiddleware)
 
+
+MAX_API_BODY_BYTES = int(os.getenv("MAX_API_BODY_BYTES", str(1024 * 1024)))
+
+
+class _BodyTooLargeError(Exception):
+    pass
+
+
+class ASGIBodySizeLimitMiddleware:
+    """Reject oversized HTTP request bodies with HTTP 413 before parsing multi-MB JSON payloads."""
+
+    def __init__(self, app_inner: Any, max_bytes: int = MAX_API_BODY_BYTES):
+        self.app = app_inner
+        self.max_bytes = max_bytes
+
+    def _too_large_response(self) -> JSONResponse:
+        return JSONResponse(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            content={
+                "error": "payload_too_large",
+                "message": f"Request body exceeds {self.max_bytes} byte limit.",
+            },
+        )
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        for key, val in scope.get("headers", []):
+            if key.lower() == b"content-length":
+                try:
+                    if int(val.decode("ascii")) > self.max_bytes:
+                        resp = self._too_large_response()
+                        await resp(scope, receive, send)
+                        return
+                except ValueError:
+                    pass
+
+        received = 0
+        response_started = False
+        body_too_large = False
+
+        async def _guarded_receive():
+            nonlocal received, body_too_large
+            message = await receive()
+            if message["type"] == "http.request":
+                received += len(message.get("body", b""))
+                if received > self.max_bytes:
+                    body_too_large = True
+                    raise _BodyTooLargeError()
+            return message
+
+        async def _guarded_send(message: Any) -> None:
+            nonlocal response_started
+            if body_too_large:
+                return
+            if message["type"] == "http.response.start":
+                response_started = True
+            await send(message)
+
+        try:
+            await self.app(scope, _guarded_receive, _guarded_send)
+        except _BodyTooLargeError:
+            body_too_large = True
+
+        if body_too_large and not response_started:
+            resp = self._too_large_response()
+            await resp(scope, receive, send)
+
+
+app.add_middleware(ASGIBodySizeLimitMiddleware, max_bytes=MAX_API_BODY_BYTES)
+
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
     """Safe global exception handler preventing information leakage (stack traces/internal paths)."""
+    if isinstance(exc, _BodyTooLargeError):
+        raise exc
     if isinstance(exc, HTTPException):
         return JSONResponse(
             status_code=exc.status_code,
@@ -312,10 +411,8 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
     )
 
 # CORS configuration (strictly pinned to configured CORS_ORIGINS; LAN regex only if explicitly enabled)
-import os as _os
-
 _allow_creds = "*" not in settings.CORS_ORIGINS
-_allow_lan_cors = _os.getenv("ALLOW_LAN_CORS", "false").strip().lower() in ("1", "true", "yes")
+_allow_lan_cors = os.getenv("ALLOW_LAN_CORS", "false").strip().lower() in ("1", "true", "yes")
 _local_lan_origin_regex = (
     r"^https?://(localhost|127\.0\.0\.1|192\.168\.\d{1,3}\.\d{1,3}|"
     r"10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})(:\d+)?$"
@@ -381,14 +478,16 @@ async def on_rate_limit_block(event_data: dict):
                     input_event_id=record.id,
                     citations=triage_res.get("citations", []),
                     human_approved=False,
-                    commit=False,
+                    commit=True,
                 )
-            await session.commit()
+            else:
+                await session.commit()
             await session.refresh(record)
 
             event_out = safe_event_from_record(record)
+            target_ip = str(scrubbed_details.get("source_ip") or scrubbed_details.get("target_host") or "internal_lab")
             try:
-                await correlate_and_persist_incidents(session)
+                await correlate_and_persist_incidents(session, target_ip=target_ip)
             except Exception as corr_err:
                 logger.warning(f"Incident correlation failed on rate-limit event: {corr_err}")
             await ws_manager.broadcast({
@@ -569,7 +668,7 @@ async def ingest_event(
 
     # Alert-storm deduplication & persistence serialized per fingerprint shard (prevents concurrent race dupes)
     dedup_window = settings.ALERT_DEDUP_WINDOW_SEC
-    fp_lock = _FP_LOCKS[int(fingerprint, 16) % len(_FP_LOCKS)]
+    fp_lock = _get_fp_lock(fingerprint)
     async with fp_lock:
         if dedup_window > 0:
             now_mono = time.monotonic()
@@ -588,8 +687,9 @@ async def ingest_event(
                     if clean_idem:
                         _recent_idempotency_keys[clean_idem] = (prev_record.id, now_mono)
                     dedup_out = safe_event_from_record(prev_record)
+                    target_ip = str(updated_details.get("source_ip") or updated_details.get("target_host") or "internal_lab")
                     try:
-                        await correlate_and_persist_incidents(db)
+                        await correlate_and_persist_incidents(db, target_ip=target_ip)
                     except Exception as corr_err:
                         logger.warning(f"Incident correlation failed on dedup event: {corr_err}")
                     await ws_manager.broadcast({
@@ -640,8 +740,8 @@ async def ingest_event(
         )
 
         db.add(record)
-        await db.flush()
 
+        audit_committed = False
         if analyst_payload is not None and event_in.source != EventSource.ANALYST:
             try:
                 await record_audit_entry(
@@ -654,15 +754,17 @@ async def ingest_event(
                         "severity": severity_val,
                         "mitre": analyst_payload.get("mitre_technique")
                     },
-                    input_event_id=record.id,
+                    input_event_id=server_event_id,
                     citations=analyst_payload.get("citations", []),
                     human_approved=False,
-                    commit=False,
+                    commit=True,
                 )
+                audit_committed = True
             except Exception as audit_err:
                 logger.warning(f"Failed to record audit entry: {audit_err}")
 
-        await db.commit()
+        if not audit_committed:
+            await db.commit()
 
         # Update dedup cache with bounded capacity
         if len(_recent_fingerprints) > 2000:
@@ -679,10 +781,17 @@ async def ingest_event(
             _recent_idempotency_keys[clean_idem] = (record.id, time.monotonic())
 
     event_out = safe_event_from_record(record)
-    try:
-        await correlate_and_persist_incidents(db)
-    except Exception as corr_err:
-        logger.warning(f"Incident correlation failed on ingest: {corr_err}")
+    target_ip = str(scrubbed_details.get("source_ip") or scrubbed_details.get("target_host") or "internal_lab")
+    corr_key = (id(database.engine), target_ip)
+    needs_correlation = severity_val in ("high", "critical") or corr_key in _SEEN_CORRELATION_IPS
+    if len(_SEEN_CORRELATION_IPS) > 4096:
+        _SEEN_CORRELATION_IPS.clear()
+    _SEEN_CORRELATION_IPS.add(corr_key)
+    if needs_correlation:
+        try:
+            await correlate_and_persist_incidents(db, target_ip=target_ip)
+        except Exception as corr_err:
+            logger.warning(f"Incident correlation failed on ingest: {corr_err}")
 
     # Broadcast to live WebSocket clients
     event_dict = event_out.model_dump(mode="json")
@@ -729,8 +838,12 @@ async def list_events(
     if end_time:
         query = query.where(EventRecord.ts <= end_time)
 
-    # Count total matching
-    count_query = select(func.count()).select_from(query.subquery())
+    # Count total matching efficiently without subquery overhead on unfiltered queries
+    has_filters = any((source, severity, event_type, start_time, end_time))
+    if has_filters:
+        count_query = select(func.count()).select_from(query.subquery())
+    else:
+        count_query = select(func.count(EventRecord.id))
     total_result = await db.execute(count_query)
     total = total_result.scalar_one()
 
@@ -781,11 +894,16 @@ async def reset_demo(
     db: AsyncSession = Depends(get_db),
     operator_principal: str = Depends(verify_api_key),
 ):
-    """Clear events and incidents while recording an append-only audit checkpoint preserving chain integrity."""
+    """Clear events, incidents, and demo IP blocks while preserving hash-chained audit history."""
     cleared_events = (await db.execute(select(func.count(EventRecord.id)))).scalar_one()
     cleared_incidents = (await db.execute(select(func.count(IncidentRecord.id)))).scalar_one()
+    cleared_blocks = (await db.execute(select(func.count(BlockedIPRecord.ip)))).scalar_one()
     await db.execute(delete(EventRecord))
     await db.execute(delete(IncidentRecord))
+    await db.execute(delete(BlockedIPRecord))
+    if HAS_RATE_LIMITER:
+        default_limiter.reset()
+        default_limiter._load_env_lists()
     await record_audit_entry(
         session=db,
         action_type="DEMO_STATE_RESET",
@@ -794,16 +912,26 @@ async def reset_demo(
         verdict={
             "cleared_events": int(cleared_events),
             "cleared_incidents": int(cleared_incidents),
-            "note": "Audit trail preserved in append-only hash chain across telemetry reset.",
+            "cleared_blocked_ips": int(cleared_blocks),
+            "audit_preserved": True,
+            "note": "Audit trail preserved in append-only hash chain across demo reset.",
         },
         human_approved=True,
         operator_id=operator_principal,
-        commit=False,
+        commit=True,
     )
-    await db.commit()
     _recent_fingerprints.clear()
+    _recent_idempotency_keys.clear()
+    _SEEN_CORRELATION_IPS.clear()
     await ws_manager.broadcast({"type": "demo_reset"})
-    return {"status": "ok", "message": "Demo state reset to clean slate"}
+    return {
+        "status": "ok",
+        "message": "Demo state reset cleanly (hash-chained audit history preserved).",
+        "cleared_events": int(cleared_events),
+        "cleared_incidents": int(cleared_incidents),
+        "cleared_blocked_ips": int(cleared_blocks),
+        "audit_preserved": True,
+    }
 
 
 _SEV_SCORE = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0}

@@ -124,17 +124,6 @@ class Event(BaseModel):
         return value.astimezone(UTC)
 
 
-class EventFilter(BaseModel):
-    """Query filters for event listing."""
-    source: EventSource | None = None
-    severity: EventSeverity | None = None
-    type: str | None = None
-    start_time: datetime | None = None
-    end_time: datetime | None = None
-    limit: int = Field(default=50, ge=1, le=500)
-    offset: int = Field(default=0, ge=0)
-
-
 class EventListResponse(BaseModel):
     """Paginated list of events."""
     total: int

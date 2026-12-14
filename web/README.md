@@ -1,32 +1,19 @@
-# React + TypeScript + Vite
+# Prohori AI — Operator Web Console
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+React 19 + TypeScript + Vite web interface for the **Prohori AI ("প্রহরী")** SOC Analyst platform.
 
-Currently, two official plugins are available:
+## Design & Architecture
+- **Strict 90/10 Palette**: Navy (`#14213D`), Cream (`#F4EDE0`), and Coral (`#FF6258`) enforced via CSS tokens (`src/index.css`) and `scripts/check_palette.py`.
+- **Session Cookie Authentication**: Uses `credentials: "include"` with an `HttpOnly` signed session cookie (`POST /auth/login`) and never embeds API keys in the browser bundle.
+- **Explicit Demo / Offline Labelling**: Clearly labels static cloud previews (`STATIC DEMO PREVIEW`), backend disconnects (`DEMO DATA`), and sample events (`DEMO SAMPLE`).
+- **Bilingual Parity**: Full English (`en`) and Bangla (`বাংলা` / `bn`) UI toggle persisted in `localStorage` and synced with `<html lang>`.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Scripts
 
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm install      # Install dependencies cleanly
+npm run dev      # Start Vite dev server (127.0.0.1:3000 by default)
+npm run lint     # Run oxlint static analysis
+npm test         # Run Vitest + Testing Library smoke tests
+npm run build    # Type-check with tsc -b and build production bundle into dist/
 ```
-
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.

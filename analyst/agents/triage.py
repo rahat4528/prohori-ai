@@ -9,6 +9,8 @@ import logging
 import re
 from typing import Any
 
+from pydantic import BaseModel, ConfigDict, Field
+
 from analyst.providers import LLMProvider, get_llm_provider, register_provider_consumer
 from analyst.redaction import sanitize_for_analyst
 from knowledge.retriever import kb_retriever
@@ -24,6 +26,23 @@ CRITICAL RULES:
 3. HUMAN-IN-THE-LOOP DEFENSE: Never suggest destructive or autonomous counter-attacks. Only suggest defensive containment (edge blocking, rate-limiting, credential rotation) and flag requires_human_approval=true.
 4. OUTPUT FORMAT: Respond ONLY with a valid JSON object matching the requested schema. No conversational filler.
 """
+
+
+class TriageVerdictSchema(BaseModel):
+    """Validated schema for normalized triage verdicts emitted by any LLM or offline provider."""
+
+    model_config = ConfigDict(extra="allow")
+
+    severity: str = "medium"
+    confidence: float = Field(default=0.7, ge=0.0, le=1.0)
+    narrative_en: str = ""
+    narrative_bn: str = ""
+    citations: list[str] = Field(default_factory=list)
+    mitre_technique: str = "T1110.001"
+    recommended_action: str = "Monitor originating host and review telemetry."
+    requires_human_approval: bool = True
+    provider: str = "deterministic-offline-rag"
+    model: str = "deterministic-rules-stix2.1"
 
 
 class TriageAgent:
@@ -114,11 +133,12 @@ Return a single JSON object with these exact keys:
             elif not mitre_val and retrieved_docs:
                 triage_result["mitre_technique"] = retrieved_docs[0]["id"]
 
-            # Ensure required fields exist
+            # Ensure required fields conform to TriageVerdictSchema
             triage_result.setdefault("requires_human_approval", True)
             triage_result.setdefault("provider", self.provider.provider_name)
             triage_result.setdefault("model", getattr(self.provider, "model", "deterministic-rules-stix2.1"))
-            return triage_result
+            validated = TriageVerdictSchema(**triage_result)
+            return validated.model_dump()
 
         except Exception as e:
             logger.warning(f"Error calling LLM provider ({e}). Falling back to deterministic RAG engine.")
@@ -133,7 +153,7 @@ Return a single JSON object with these exact keys:
             fallback_dict["provider"] = "deterministic-offline-rag (fallback)"
             fallback_dict["model"] = "deterministic-rules-stix2.1"
             fallback_dict["fallback_reason"] = f"LLM unavailable or invalid output: {str(e)}"
-            return fallback_dict
+            return TriageVerdictSchema(**fallback_dict).model_dump()
 
 
 triage_agent = TriageAgent()

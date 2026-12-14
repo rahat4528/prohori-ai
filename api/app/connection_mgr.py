@@ -352,10 +352,6 @@ class ConnectionManager:
         device_list.sort(key=sort_priority)
         return device_list
 
-    def get_devices(self) -> list[dict[str, Any]]:
-        """Return list of all unified devices."""
-        return self.get_unified_devices()
-
     def get_active_devices(self) -> list[dict[str, Any]]:
         """Return list of active online devices."""
         return [d for d in self.get_unified_devices() if d.get("status") == "online" or d.get("has_active_console")]

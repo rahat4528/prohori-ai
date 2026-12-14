@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from sqlalchemy import Boolean, DateTime, Index, String, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
@@ -45,17 +45,6 @@ class AuditRecordModel(Base):
     __table_args__ = (
         Index("ix_audit_ts_action", "ts", "action_type"),
     )
-
-
-class AuditEntryCreate(BaseModel):
-    action_type: str
-    actor: str = "AI_ANALYST"
-    input_event_id: UUID | None = None
-    model_used: str
-    citations: list[str] = Field(default_factory=list)
-    verdict: dict[str, Any]
-    human_approved: bool = False
-    operator_id: str | None = None
 
 
 class AuditEntryResponse(BaseModel):

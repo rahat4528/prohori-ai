@@ -510,6 +510,16 @@ async def upgrade_event_with_llm(event_id: UUID | str, raw_event_dict: dict[str,
         logger.warning(f"Asynchronous LLM upgrade failed for event {event_id}: {e}")
 
 
+from sensors.ratelimiter.limiter import SlidingWindowRateLimiter
+
+_ingest_limiter = SlidingWindowRateLimiter(
+    window_seconds=60,
+    max_requests=max(1, settings.INGEST_MAX_EVENTS_PER_MIN),
+    temp_block_seconds=30,
+    extended_block_seconds=120,
+)
+
+
 @app.post(
     "/events",
     response_model=Event,
@@ -518,6 +528,7 @@ async def upgrade_event_with_llm(event_id: UUID | str, raw_event_dict: dict[str,
 )
 async def ingest_event(
     event_in: EventCreate,
+    request: Request,
     db: AsyncSession = Depends(get_db),
     _: str = Depends(verify_api_key),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
@@ -525,6 +536,14 @@ async def ingest_event(
     """Ingest a security event from a sensor, run server-side triage & redaction,
     deduplicate rapid bursts atomically, persist to DB, and broadcast via WebSocket.
     """
+    ingest_ip = extract_client_ip(request, default_host="127.0.0.1")
+    ingest_decision = _ingest_limiter.evaluate(ingest_ip, "/events")
+    if not ingest_decision.allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=ingest_decision.message,
+            headers={"Retry-After": str(ingest_decision.retry_after)},
+        )
     clean_idem = idempotency_key.strip()[:128] if idempotency_key and idempotency_key.strip() else None
     if clean_idem:
         cached_idem = _recent_idempotency_keys.get(clean_idem)

@@ -1,0 +1,13 @@
+# Prohori AI — Development, Testing, Linting & Presentation Dependencies
+-r requirements.txt
+
+watchfiles>=1.0.0,<2.0.0
+pytest>=8.0.0,<10.0.0
+pytest-asyncio>=0.23.0,<2.0.0
+ruff>=0.8.0
+mypy>=1.11.0
+pip-audit>=2.7.0
+playwright>=1.48.0
+python-pptx>=1.0.0
+qrcode>=8.0
+pillow>=10.0.0

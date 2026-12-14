@@ -5,7 +5,7 @@
 [![Live Console](https://img.shields.io/badge/Live%20Demo-prohori--ai.vercel.app-FF6258?style=for-the-badge&logo=vercel&logoColor=14213D)](https://prohori-ai.vercel.app)
 [![Render Blueprint](https://img.shields.io/badge/Render%20Blueprint-exs--dbrh0kec6qcc73dstli0-14213D?style=for-the-badge&logo=render&logoColor=F4EDE0)](https://dashboard.render.com/blueprints/exs-dbrh0kec6qcc73dstli0)
 [![Design System](https://img.shields.io/badge/90%2F10%20Palette-Strict%20Navy%2FCream%2FCoral-14213D?style=for-the-badge&logoColor=FF6258)](#6-strict-9010-color-discipline--design-system)
-[![Tests Passing](https://img.shields.io/badge/pytest-50%20passed-14213D?style=for-the-badge&logo=pytest&logoColor=46E3B7)](#8-testing-verification--code-quality)
+[![Tests Passing](https://img.shields.io/badge/tests-pytest%20%2B%20vitest-14213D?style=for-the-badge&logo=pytest&logoColor=46E3B7)](#8-testing-verification--code-quality)
 [![Data Sovereignty](https://img.shields.io/badge/Data%20Sovereignty-100%25%20On--Prem%20Air--Gapped-14213D?style=for-the-badge&logo=shield&logoColor=F4EDE0)](#3-key-technical-differentiators--innovations)
 [![Bilingual Parity](https://img.shields.io/badge/Languages-English%20%7C%20বাংলা-14213D?style=for-the-badge)](#3-key-technical-differentiators--innovations)
 
@@ -106,7 +106,7 @@ Modern organizations face relentless cyberattacks, but conventional defense solu
                                            ▼                                 │
                                Postgres / SQLite Database                 │
                                (Events + ATT&CK / CVE Store)                │
-                               (In-Memory RAG; pgvector-ready)              │
+                               (Curated 31-Doc Token KB)             │
                                            │                                 │
                       ┌────────────────────▼────────────────────┐           │
                       │        AI SOC ANALYST (Core Engine)     │           │
@@ -181,7 +181,7 @@ prohori-ai/
 ├── api/                             # Central Event Ingestion Bus & REST API (FastAPI)
 │   ├── app/
 │   │   ├── main.py                  # API entrypoint, routes, CORS, WebSocket /stream & discovery
-│   │   ├── database.py              # Async SQLAlchemy engine (SQLite in dev, Postgres pgvector-ready for enterprise)
+│   │   ├── database.py              # Async SQLAlchemy engine (SQLite dev fallback, PostgreSQL in production)
 │   │   ├── models.py                # Database schemas (events, incidents, audit_logs, knowledge)
 │   │   └── scrubber.py              # PII and credential redaction engine (passwords, tokens, keys)
 │   └── tests/                       # Pytest test suite for API endpoints and event ingestion
@@ -217,8 +217,7 @@ prohori-ai/
 │   │   │   ├── Header.tsx           # Navigation, language switch (EN/BN), demo trigger, "..." menu
 │   │   │   ├── AlertList.tsx        # Real-time incoming threat feed with severity badges
 │   │   │   ├── SelectedAlertPanel.tsx # Threat narrative, MITRE badges, recommended defense & HITL gate
-│   │   │   ├── AskAnalyst.tsx       # Interactive Threat Chatbot with quick-action chips
-│   │   │   ├── AuditLogDrawer.tsx   # Append-only immutable audit trail inspection drawer
+│   │   │   ├── AuditLogDrawer.tsx   # Append-only hash-chained audit trail inspection drawer
 │   │   │   └── PitchDeckModal.tsx   # Built-in 8-slide pitch presentation modal
 │   │   └── utils/
 │   │       ├── alertUtils.ts        # Threat parsing and severity badge formatting
@@ -226,9 +225,8 @@ prohori-ai/
 │   └── package.json                 # Web console dependencies
 │
 ├── knowledge/                       # Cybersecurity Threat Intelligence Knowledge Base
-│   ├── stix/                        # Pre-seeded STIX 2.1 MITRE ATT&CK techniques (T1110, T1499, etc.)
-│   ├── cve/                         # Pre-seeded NIST NVD CVE records and vulnerability advisories
-│   └── ingest.py                    # Knowledge ingestion and vector embedding script
+│   ├── data/curated_kb.py           # Pre-seeded 31 MITRE ATT&CK, NVD CVE, and CWE documents
+│   └── retriever.py                 # Deterministic token-overlap retriever & citation grounding filter
 │
 ├── docs/                            # Comprehensive Project Documentation & Presentation Materials
 │   ├── HOW_TO_TEST_LOCALLY.md       # Step-by-step local testing guide for clean computers
@@ -245,19 +243,11 @@ prohori-ai/
 ├── infra/                           # Infrastructure-as-Code & Container Orchestration
 │   └── docker-compose.yml           # Production multi-container spec (Postgres db, API, Sensors, Web)
 │
-├── scripts/                         # Automation, Verification & Linters
-│   ├── run_all.ps1                  # PowerShell parallel multi-service launcher
-│   ├── demo_replay.py               # Deterministic 60-second 5-phase attack replay script
-│   ├── demo_traffic.py              # Live HTTP attack traffic generator
-│   ├── verify_e2e.py                # 15-point architectural verification test runner
-│   ├── check_palette.py             # Static source code color linter (enforces 90/10 tokens)
-│   ├── check_runtime_palette.py     # Playwright computed-style DOM inspector across all elements
-│   └── measure_pixel_share.py       # High-precision pixel share measurement across resolutions
-│
-├── render.yaml                      # Declarative Render Blueprint (ID: exs-dbrh0kec6qcc73dstli0)
-├── .python-version                  # Pinned Python 3.13.1 runtime for Render builds
-├── run_dev.bat                      # One-click Windows development launcher
-└── requirements.txt                 # Pinned Python backend dependencies
+├── run.ps1                          # Canonical Windows launcher (loopback bind, random key gen, PID tracking)
+├── start_all.bat                    # Windows wrapper calling run.ps1
+├── start.sh                         # Cross-platform Linux / macOS launcher
+├── infra/ci.github-actions.yml      # GitHub Actions CI workflow template (copy to .github/workflows/ci.yml with workflow scope)
+└── requirements.txt                 # Production Python dependencies (dev tools in requirements-dev.txt)
 ```
 
 ---
@@ -460,10 +450,15 @@ Choose the launch method that fits your workflow:
 - **Exact Copy-Paste Commands**:
   From inside the `prohori-ai` directory, run:
 
-  1. **Run Full Backend & Sensor Pytest Suite (63 Tests)**:
+  1. **Run Full Backend & Sensor Pytest Suite + Frontend Smoke Tests**:
      ```powershell
      .\.venv\Scripts\python.exe -m pytest -v
+     npm --prefix web test
      ```
+
+> **Single-Instance Operational Scope (Retention & Rate Limiting):**
+> - In-memory sliding-window rate limits, 10-second event deduplication cache, and honeypot brute-force trackers run per API/sensor worker process (blocked operator IPs persist in `blocked_ips` across restarts; deploy a single API worker or shared store when scaling horizontally).
+> - Event retention pruning (`EVENT_RETENTION_MAX`, default `5,000` rows) executes on the background cleanup cadence (~every 250 seconds), while the SHA-256 hash-chained `audit_logs` table remains append-only across telemetry resets.
   2. **Run Lint, Type-Checking & Strict 90/10 Palette Audit**:
      ```powershell
      .\.venv\Scripts\python.exe -m ruff check .

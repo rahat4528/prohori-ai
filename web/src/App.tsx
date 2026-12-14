@@ -774,7 +774,7 @@ export const App: React.FC = () => {
   }, [handleTriggerDemo, handleResetDemo, handleToggleSovereignty]);
 
   const isBn = globalLanguage === "bn";
-  const hasDemoSamples = events.some((ev) => Boolean(ev.isDemoSample));
+  const hasDemoSamples = events.some((ev) => Boolean(ev.isDemoSample || ev.details?.simulated_demo));
   const showDemoOrOfflineBanner = isStaticCloudHost || backendOffline || hasDemoSamples || (authRequired && !authenticated);
 
   if (isNotFound) {

@@ -2,34 +2,58 @@
 __pycache__/
 *.py[cod]
 *$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
 # Secrets & Credentials
-*.env
 .env
+.env.*
+!.env.example
 *.pem
 *.key
-*recovery-codes*
-*recovery*
+*credentials*.json
+github-recovery-codes.txt
 
+# Virtual Environments
 .venv
 env/
 venv/
 ENV/
 
-# Node
+# Node & Frontend Build
 node_modules/
 dist/
-.DS_Store
+web/dist/
+.vercel
+web/.vercel
 
-# IDE
+# IDE & OS
 .idea/
 .vscode/
+.DS_Store
+Thumbs.db
 
-# DB
+# Databases & Logs
 /data/
 pgdata/
 *.db
+*.db-*
+*.sqlite
 *.sqlite3
+*.log
+.prohori.pids*
 !knowledge/data/
+
+# Model & Large Artifacts (ignore new binary dumps/models)
+*.joblib
+*.pkl
+*.h5
+*.onnx
 
 # Video & Media
 *.mp4
@@ -37,5 +61,3 @@ pgdata/
 *.webm
 *.mkv
 docs/backup/
-
-

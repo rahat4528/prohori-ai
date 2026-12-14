@@ -297,7 +297,7 @@ export const AlertList: React.FC<AlertListProps> = ({
                   </span>
 
                   <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                    {ev.isDemoSample && (
+                    {(ev.isDemoSample || Boolean(ev.details?.simulated_demo)) && (
                       <span
                         className="font-mono"
                         style={{

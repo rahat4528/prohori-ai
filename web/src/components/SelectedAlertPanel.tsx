@@ -401,7 +401,7 @@ export const SelectedAlertPanel: React.FC<SelectedAlertPanelProps> = ({
                 size={12}
               />
             </span>
-            {event.isDemoSample && (
+            {(event.isDemoSample || Boolean(event.details?.simulated_demo)) && (
               <span
                 className="font-mono"
                 style={{

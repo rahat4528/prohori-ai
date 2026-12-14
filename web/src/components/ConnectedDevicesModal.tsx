@@ -265,8 +265,8 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
                 }}
               >
                 {isBn
-                  ? `কোন ডিভাইস নিরাপদ, দুর্বল বা হ্যাকের টার্গেট হতে পারে তা সহজভাবে দেখুন (${subnet})`
-                  : `See which devices on your Wi-Fi are safe, have weak spots, or could be attacked (${subnet})`}
+                  ? `কোন ডিভাইস নিরাপদ, দুর্বল বা হ্যাকের টার্গেট হতে পারে তা সহজভাবে দেখুন${subnet ? ` (${subnet})` : ""}`
+                  : `See which devices on your Wi-Fi are safe, have weak spots, or could be attacked${subnet ? ` (${subnet})` : ""}`}
               </p>
             </div>
           </div>

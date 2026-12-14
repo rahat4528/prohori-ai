@@ -1,135 +1,170 @@
-# Prohori AI - All-in-One Local Development Stack Launcher (PowerShell)
-# Author: Team Orionids
-# Competition: International AI Builders Congress 2026 (InfraSphere AI -> SecureAI)
+# Prohori AI - Unified Windows Stack Launcher
+# Default: Binds 127.0.0.1 (loopback only), generates a unique local PROHORI_API_KEY,
+# installs pinned/lockfile dependencies, and tracks spawned PIDs in .prohori.pids.json.
+# Usage:
+#   .\run.ps1           Start all services on 127.0.0.1
+#   .\run.ps1 -Stop     Stop only processes launched by run.ps1
+#   .\run.ps1 -Lan      Bind 0.0.0.0 instead of 127.0.0.1 (trusted LAN only)
+#   .\run.ps1 -Reload   Enable uvicorn --reload for development
+
+[CmdletBinding()]
+param(
+    [switch]$Stop,
+    [switch]$Lan,
+    [switch]$Reload
+)
 
 $ErrorActionPreference = "Stop"
-
-# 1. Ensure working directory is the project root without trailing slash
 $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-if (-not $scriptDir) { $scriptDir = (Get-Location).Path }
 $scriptDir = $scriptDir.TrimEnd('\').TrimEnd('/')
+$pidFile = Join-Path $scriptDir ".prohori.pids.json"
 Set-Location $scriptDir
 
-# 2. Automatically bypass execution policy in current session if possible
-try {
-    Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force -ErrorAction SilentlyContinue
-} catch {}
-
-Write-Host "======================================================================" -ForegroundColor Cyan
-Write-Host "       PROHORI AI - Sentinel SOC Stack Launcher (Team Orionids)" -ForegroundColor Green
-Write-Host "======================================================================" -ForegroundColor Cyan
-Write-Host "[+] Root directory: $scriptDir" -ForegroundColor Yellow
-
-# 3. Check Python (Supports python and Windows py launcher)
-$pythonCmd = "python"
-try {
-    $null = & python --version 2>&1
-} catch {
-    try {
-        $null = & py -3 --version 2>&1
-        $pythonCmd = "py -3"
-    } catch {
-        Write-Error "[!] Python 3.11+ is required but not found in PATH. Please install Python from https://www.python.org/ and check 'Add python.exe to PATH'."
-        exit 1
+function Stop-TrackedProcesses {
+    if (-not (Test-Path $pidFile)) {
+        Write-Host "[*] No tracked Prohori PIDs found (.prohori.pids.json)." -ForegroundColor Yellow
+        return
     }
+    try {
+        $entries = Get-Content $pidFile -Raw | ConvertFrom-Json
+        foreach ($entry in $entries) {
+            $proc = Get-Process -Id $entry.pid -ErrorAction SilentlyContinue
+            if ($proc) {
+                Write-Host "[*] Stopping $($entry.name) (PID $($entry.pid))..." -ForegroundColor Yellow
+                Stop-Process -Id $entry.pid -Force -ErrorAction SilentlyContinue
+            }
+        }
+    } catch {
+        Write-Warning "Could not parse $pidFile cleanly: $_"
+    }
+    Remove-Item $pidFile -Force -ErrorAction SilentlyContinue
+    Write-Host "[+] Stopped tracked Prohori processes." -ForegroundColor Green
 }
-Write-Host "[+] Python runtime detected ($pythonCmd)" -ForegroundColor Green
 
-# 4. Check Node.js & npm
-try {
-    $nodeVer = & node --version 2>&1
-    $npmVer = & npm --version 2>&1
-    Write-Host "[+] Node.js detected: $nodeVer (npm: $npmVer)" -ForegroundColor Green
-} catch {
-    Write-Error "[!] Node.js 18+ and npm are required but not found in PATH. Please install Node.js from https://nodejs.org/"
+if ($Stop) {
+    Stop-TrackedProcesses
+    exit 0
+}
+
+Write-Host "======================================================================" -ForegroundColor Cyan
+Write-Host "          PROHORI AI - Unified Local Stack Launcher" -ForegroundColor Green
+Write-Host "======================================================================" -ForegroundColor Cyan
+
+# 1. Verify Python & Node
+$pythonCmd = $null
+foreach ($candidate in @("python", "py")) {
+    try {
+        if ($candidate -eq "py") {
+            & py -3 --version *> $null
+            if ($LASTEXITCODE -eq 0) { $pythonCmd = "py -3"; break }
+        } else {
+            & python --version *> $null
+            if ($LASTEXITCODE -eq 0) { $pythonCmd = "python"; break }
+        }
+    } catch {}
+}
+if (-not $pythonCmd) {
+    Write-Error "Python 3.11+ is required in PATH (https://www.python.org/)."
     exit 1
 }
 
-# 5. Setup .env configuration
-if (-not (Test-Path "$scriptDir\.env")) {
-    Write-Host "[*] Creating .env from .env.example ..." -ForegroundColor Yellow
-    Copy-Item "$scriptDir\.env.example" "$scriptDir\.env"
+try {
+    $nodeVer = & node --version 2>&1
+    Write-Host "[+] Node.js detected: $nodeVer" -ForegroundColor Green
+} catch {
+    Write-Error "Node.js 18+ and npm are required in PATH (https://nodejs.org/)."
+    exit 1
 }
 
-# 6. Setup Python Virtual Environment (.venv) & verify dependencies
-$venvPython = "$scriptDir\.venv\Scripts\python.exe"
+# 2. Initialize .env with freshly generated random secret if missing
+$envPath = Join-Path $scriptDir ".env"
+$generatedKey = $null
+if (-not (Test-Path $envPath)) {
+    $bytes = New-Object byte[] 24
+    [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+    $generatedKey = [BitConverter]::ToString($bytes).Replace("-", "").ToLower()
+
+    $pgBytes = New-Object byte[] 16
+    [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($pgBytes)
+    $pgPass = [BitConverter]::ToString($pgBytes).Replace("-", "").ToLower()
+
+    $template = Get-Content (Join-Path $scriptDir ".env.example") -Raw
+    $content = $template.Replace("PROHORI_API_KEY=CHANGE_ME_GENERATE_RANDOM_KEY", "PROHORI_API_KEY=$generatedKey")
+    $content = $content.Replace("POSTGRES_PASSWORD=CHANGE_ME_BEFORE_DOCKER_UP", "POSTGRES_PASSWORD=$pgPass")
+    [System.IO.File]::WriteAllText($envPath, $content, [System.Text.UTF8Encoding]::new($false))
+    Write-Host "[+] Created .env with a generated random PROHORI_API_KEY." -ForegroundColor Green
+    Write-Host "    Operator Sign-In Key: $generatedKey" -ForegroundColor Yellow
+}
+
+# 3. Ensure Python .venv & dependencies
+$venvPython = Join-Path $scriptDir ".venv\Scripts\python.exe"
 if (-not (Test-Path $venvPython)) {
-    Write-Host "[*] Creating Python virtual environment (.venv) ..." -ForegroundColor Yellow
-    if ($pythonCmd -eq "py -3") {
-        & py -3 -m venv "$scriptDir\.venv"
+    Write-Host "[*] Creating Python virtual environment (.venv)..." -ForegroundColor Yellow
+    if ($pythonCmd -eq "py -3") { & py -3 -m venv (Join-Path $scriptDir ".venv") } else { & python -m venv (Join-Path $scriptDir ".venv") }
+}
+
+if (-not (Test-Path (Join-Path $scriptDir ".venv\Lib\site-packages\uvicorn"))) {
+    Write-Host "[*] Installing runtime Python dependencies..." -ForegroundColor Yellow
+    & $venvPython -m pip install -r (Join-Path $scriptDir "requirements.txt")
+}
+
+# 4. Install frontend dependencies via lockfile when missing
+if (-not (Test-Path (Join-Path $scriptDir "web\node_modules\vite"))) {
+    Write-Host "[*] Installing frontend dependencies (npm ci)..." -ForegroundColor Yellow
+    if (Test-Path (Join-Path $scriptDir "web\package-lock.json")) {
+        npm --prefix (Join-Path $scriptDir "web") ci
     } else {
-        & python -m venv "$scriptDir\.venv"
+        npm --prefix (Join-Path $scriptDir "web") install
     }
 }
 
-# Verify critical backend package is installed; self-heal if interrupted
-if (-not (Test-Path "$scriptDir\.venv\Lib\site-packages\uvicorn")) {
-    Write-Host "[*] Installing Python backend dependencies (this may take 1-2 minutes) ..." -ForegroundColor Yellow
-    & $venvPython -m pip install --upgrade pip
-    & $venvPython -m pip install -r "$scriptDir\requirements.txt"
-}
+# Stop only previously tracked Prohori PIDs cleanly before restarting
+Stop-TrackedProcesses
 
-# 7. Setup Frontend dependencies if missing
-if (-not (Test-Path "$scriptDir\web\node_modules\vite")) {
-    Write-Host "[*] Installing frontend npm dependencies ..." -ForegroundColor Yellow
-    npm --prefix "$scriptDir\web" install
-}
+$bindHost = if ($Lan) { "0.0.0.0" } else { "127.0.0.1" }
+$reloadFlag = if ($Reload) { "--reload" } else { "" }
 
-Write-Host "`n[*] Ensuring ports 3000, 8000, 8081, 8082, 8083 are clear..." -ForegroundColor Yellow
-$ports = @(3000, 8000, 8081, 8082, 8083)
-Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $ports -contains $_.LocalPort } | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object {
-    $p = Get-Process -Id $_ -ErrorAction SilentlyContinue
-    if ($p -and ($p.Name -match "python|node")) {
-        Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+# Propagate local .env key/urls cleanly to child processes if set
+$envLines = Get-Content $envPath -ErrorAction SilentlyContinue
+$configuredApiKey = ""
+foreach ($line in $envLines) {
+    if ($line -match '^PROHORI_API_KEY=(.+)$') {
+        $configuredApiKey = $Matches[1].Trim()
     }
 }
-Start-Sleep -Seconds 1
 
-Write-Host "`n[+] Spawning Prohori AI microservices in dedicated terminal windows..." -ForegroundColor Cyan
+$spawned = @()
+$services = @(
+    @{ name = "Event API"; cmd = "Set-Location '$scriptDir'; `$env:PYTHONPATH='$scriptDir\api;$scriptDir'; & '$venvPython' -m uvicorn app.main:app --host $bindHost --port 8000 $reloadFlag" },
+    @{ name = "Deception Honeypot"; cmd = "Set-Location '$scriptDir'; `$env:PYTHONPATH='$scriptDir\api;$scriptDir'; `$env:EVENT_API_URL='http://127.0.0.1:8000'; & '$venvPython' -m uvicorn sensors.deception.main:app --host $bindHost --port 8081 $reloadFlag" },
+    @{ name = "API Abuse Guard"; cmd = "Set-Location '$scriptDir'; `$env:PYTHONPATH='$scriptDir\api;$scriptDir'; `$env:UPSTREAM_URL='http://127.0.0.1:8000'; `$env:EVENT_API_URL='http://127.0.0.1:8000'; & '$venvPython' -m uvicorn sensors.ratelimiter.main:app --host $bindHost --port 8082 $reloadFlag" },
+    @{ name = "Discovery Sensor"; cmd = "Set-Location '$scriptDir'; `$env:PYTHONPATH='$scriptDir\api;$scriptDir'; `$env:EVENT_API_URL='http://127.0.0.1:8000'; & '$venvPython' -m uvicorn sensors.discovery.main:app --host $bindHost --port 8083 $reloadFlag" },
+    @{ name = "Web Console"; cmd = "Set-Location '$scriptDir'; `$env:VITE_HOST='$bindHost'; npm --prefix web run dev" }
+)
 
-# Service 1: Event API & AI Core (Port 8000)
-Start-Process powershell -ArgumentList "-ExecutionPolicy", "Bypass", "-NoExit", "-Command", "Set-Location '$scriptDir'; `$env:PYTHONPATH='$scriptDir\api;$scriptDir'; & '$venvPython' -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+foreach ($svc in $services) {
+    $proc = Start-Process powershell -PassThru -ArgumentList "-NoExit", "-Command", $svc.cmd
+    $spawned += @{ name = $svc.name; pid = $proc.Id }
+}
 
-# Service 2: Deception Honeypot Sensor (Port 8081)
-Start-Process powershell -ArgumentList "-ExecutionPolicy", "Bypass", "-NoExit", "-Command", "Set-Location '$scriptDir'; `$env:PYTHONPATH='$scriptDir\api;$scriptDir'; & '$venvPython' -m uvicorn sensors.deception.main:app --host 0.0.0.0 --port 8081 --reload"
+$spawned | ConvertTo-Json | Set-Content $pidFile -Encoding UTF8
 
-# Service 3: API Abuse Guard Rate Limiter (Port 8082)
-Start-Process powershell -ArgumentList "-ExecutionPolicy", "Bypass", "-NoExit", "-Command", "Set-Location '$scriptDir'; `$env:PYTHONPATH='$scriptDir\api;$scriptDir'; `$env:UPSTREAM_URL='http://127.0.0.1:8000'; `$env:EVENT_API_URL='http://127.0.0.1:8000'; & '$venvPython' -m uvicorn sensors.ratelimiter.main:app --host 0.0.0.0 --port 8082 --reload"
+Write-Host "`n[+] Launched 5 Prohori services bound to $bindHost (tracked in .prohori.pids.json)." -ForegroundColor Green
+Write-Host "  Console: http://127.0.0.1:3000  |  API: http://127.0.0.1:8000/docs" -ForegroundColor White
+Write-Host "  Stop cleanly later with: .\run.ps1 -Stop" -ForegroundColor Cyan
+if ($configuredApiKey -and ($configuredApiKey -ne "CHANGE_ME_GENERATE_RANDOM_KEY")) {
+    Write-Host "  API Key active in .env (use Operator Sign-In in Web Console)." -ForegroundColor Yellow
+}
 
-# Service 4: Asset Discovery Sensor (Port 8083)
-Start-Process powershell -ArgumentList "-ExecutionPolicy", "Bypass", "-NoExit", "-Command", "Set-Location '$scriptDir'; `$env:PYTHONPATH='$scriptDir\api;$scriptDir'; `$env:EVENT_API_URL='http://127.0.0.1:8000'; & '$venvPython' -m uvicorn sensors.discovery.main:app --host 0.0.0.0 --port 8083 --reload"
-
-# Service 5: React Operator Console (Port 3000)
-Start-Process powershell -ArgumentList "-ExecutionPolicy", "Bypass", "-NoExit", "-Command", "Set-Location '$scriptDir'; npm --prefix web run dev"
-
-Write-Host "======================================================================" -ForegroundColor Cyan
-Write-Host "[SUCCESS] All 5 Prohori AI microservices launched!" -ForegroundColor Green
-Write-Host "  - Operator Console:        http://localhost:3000" -ForegroundColor White
-Write-Host "  - Event API & Core:        http://localhost:8000" -ForegroundColor White
-Write-Host "  - Interactive Docs:        http://localhost:8000/docs" -ForegroundColor White
-Write-Host "  - Deception Honeypot:      http://localhost:8081" -ForegroundColor White
-Write-Host "  - API Abuse Guard:         http://localhost:8082" -ForegroundColor White
-Write-Host "  - Asset Discovery Sensor:  http://localhost:8083" -ForegroundColor White
-Write-Host "======================================================================" -ForegroundColor Cyan
-
-Write-Host "`n[*] Waiting for API (port 8000) and Web Console (port 3000) to become ready..." -ForegroundColor Yellow
 $deadline = (Get-Date).AddSeconds(25)
-$apiOk = $false
-$webOk = $false
 while ((Get-Date) -lt $deadline) {
-    if (-not $apiOk) {
-        try {
-            if ((Invoke-WebRequest -Uri "http://127.0.0.1:8000/healthz" -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200) { $apiOk = $true }
-        } catch {}
-    }
-    if (-not $webOk) {
-        try {
-            if ((Invoke-WebRequest -Uri "http://127.0.0.1:3000/" -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200) { $webOk = $true }
-        } catch {}
-    }
-    if ($apiOk -and $webOk) { break }
-    Start-Sleep -Milliseconds 400
+    try {
+        $apiResp = Invoke-WebRequest -Uri "http://127.0.0.1:8000/healthz" -UseBasicParsing -TimeoutSec 2
+        $webResp = Invoke-WebRequest -Uri "http://127.0.0.1:3000/" -UseBasicParsing -TimeoutSec 2
+        if ($apiResp.StatusCode -eq 200 -and $webResp.StatusCode -eq 200) { break }
+    } catch {}
+    Start-Sleep -Milliseconds 500
 }
 try {
-    Start-Process "http://localhost:3000"
+    Start-Process "http://127.0.0.1:3000"
 } catch {}

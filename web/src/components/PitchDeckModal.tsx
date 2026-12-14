@@ -73,13 +73,13 @@ const SLIDES = [
     icon: Database,
     bulletPointsEn: [
       "Defensive Layer: Deception Honeypot (Port 8081), API Abuse Guard (Port 8082), Asset Discovery (Port 8083).",
-      "Core Ingestion Bus: FastAPI + In-Memory Token RAG / PostgreSQL (pgvector schema ready for enterprise).",
+      "Core Ingestion Bus: FastAPI + Curated 31-Doc Token KB + PostgreSQL / SQLite Storage.",
       "Intelligence Core: Redaction engine -> Retrieval -> Autonomous Triage -> Kill-Chain Correlation -> Human-in-the-Loop Advisor.",
       "Local-First Sovereignty: Hot-swappable between Ollama (Llama 3.2), Gemini API, and Deterministic Offline Engine."
     ],
     bulletPointsBn: [
       "ডিফেন্সিভ সেন্সর: ডিসেপশন হানিপট (পোর্ট ৮০৮১), রেট লিমিটার (পোর্ট ৮০৮২), এসেট স্ক্যানার (পোর্ট ৮০৮৩)।",
-      "কোর বাস: FastAPI + ইন-মেমোরি টোকেন RAG / PostgreSQL (এন্টারপ্রাইজের জন্য pgvector স্কিমা প্রস্তুত)।",
+      "কোর বাস: FastAPI + ৩১-নথির নলেজ বেস + PostgreSQL / SQLite ডেটাবেস।",
       "ইন্টেলিজেন্স ইঞ্জিন: রিডাকশন -> রিট্রিভাল -> স্বয়ংক্রিয় ট্রায়াজ -> কিল-চেইন কোরিলেশন -> রেসপন্স অ্যাডভাইজর।",
       "সার্বভৌমত্ব: লোকাল Ollama (Llama 3.2), জেমিনি এবং অফলাইন ইঞ্জিনের মধ্যে হট-সোয়াপ।"
     ],

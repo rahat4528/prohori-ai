@@ -45,9 +45,9 @@ This document prepares Team Orionids for the toughest technical, operational, an
 ### Question 5: "What parts of the system are real vs. simulated / mocked?"
 **Honest Answer:**
 > *"Let's be 100% transparent:
-> - **Real & Functional Prototype:** The FastAPI ingestion bus, SQLite / PostgreSQL schema (pgvector-ready), the real-time WebSocket broadcaster, the PII/secret scrubbing regex pipeline, the RAG retrieval engine over 14 MITRE techniques & 8 CVEs, the immutable audit trail database, and the React 19 console with live SSE typewriter streaming.
-> - **Deliberately Scoped / Simulated:** The 3 defensive sensors are lab-grade sensors. The Deception Honeypot traps real HTTP authentication bursts and path probes, but is strictly isolated and never executes shell commands. The Asset Discovery Scanner performs real socket connections and banner grabs, but has a hardcoded IP allowlist (`127.0.0.1`, `10.0.0.0/8`, `192.168.0.0/16`) so it cannot be abused for offensive scanning.
-> - **Roadmap:** Automated continuous cron synchronization with the live NIST NVD API is currently a roadmap feature; today, knowledge updates are ingested via a manual script (`python knowledge/ingest.py`)."*
+> - **Real & Functional Prototype:** The FastAPI ingestion bus, SQLite / PostgreSQL storage, real-time WebSocket broadcaster, PII/secret scrubbing regex pipeline, deterministic keyword-retrieval engine over 31 curated documents (16 MITRE ATT&CK, 8 CVE, 7 CWE; `pgvector` embeddings remain roadmap), SHA-256 hash-chained append-only audit log (`GET /audit/verify`), and React 19 console with simulated chunked SSE streaming.
+> - **Deliberately Scoped / Simulated:** The 3 defensive sensors are lab-grade sensors. The Deception Honeypot traps real HTTP authentication bursts and path probes, stores non-plaintext password metadata only, and never executes shell commands. The Asset Discovery Scanner performs real socket connections with honest banner reporting and defaults to a loopback-only allowlist (private LAN CIDRs require explicit env opt-in) so it cannot be abused for offensive scanning.
+> - **Roadmap:** Automated continuous synchronization with the live NIST NVD API and real `pgvector` semantic embeddings are roadmap items; today, knowledge documents are curated directly in `knowledge/data/curated_kb.py`."*
 
 ---
 

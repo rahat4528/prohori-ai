@@ -12,7 +12,7 @@ Prohori AI strictly uses legally public threat intelligence sources. No private,
 - **Origin**: MITRE Corporation (Public STIX 2.1 Bundle)
 - **License**: Publicly accessible threat modeling standard
 - **Usage**: Grounding event behavior into Tactics (Credential Access, Reconnaissance, Denial of Service) and Techniques (`T1110.001`, `T1499.002`, `T1595.002`).
-- **Offline Assurance**: Curated STIX profiles are cached in `knowledge/data/curated_kb.py` and synced to pgvector, ensuring complete offline availability without internet dependency.
+- **Offline Assurance**: Curated STIX profiles are stored in `knowledge/data/curated_kb.py` and indexed in memory by `knowledge/retriever.py` for offline keyword retrieval (`pgvector` semantic search is planned roadmap), ensuring complete offline availability without internet dependency.
 
 ### B. NIST National Vulnerability Database (NVD CVE)
 - **Origin**: National Institute of Standards and Technology (NIST)

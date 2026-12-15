@@ -109,7 +109,7 @@ HTML_PRESENTATION = """<!DOCTYPE html>
       <ul>
         <li><strong>Market:</strong> 100,000+ SMEs, 60+ commercial banks, and public infrastructure in Bangladesh.</li>
         <li><strong>Business Model:</strong> Open-source Community Edition + $1,200/node/year On-Premise Enterprise License + $99/mo SME Managed SaaS.</li>
-        <li><strong>Responsible AI:</strong> Strict allowlist boundaries, HITL approval requirement, and immutable audit logs.</li>
+        <li><strong>Responsible AI:</strong> Strict allowlist boundaries, HITL approval requirement, and SHA-256 hash-chained audit logs (verify via <code>GET /audit/verify</code>).</li>
       </ul>
       <div class="callout">Summary: Built in Bangladesh for emerging nations worldwide.</div>
     </div>

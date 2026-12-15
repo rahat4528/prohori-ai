@@ -254,6 +254,7 @@ def test_ratelimiter_websocket_proxy_relay_and_throttling(monkeypatch):
     from sensors.ratelimiter import main as rl_main
 
     sent_to_upstream: list[str] = []
+    captured_headers: dict[str, str] = {}
 
     class _FakeUpstreamWS:
         subprotocol = None
@@ -281,6 +282,7 @@ def test_ratelimiter_websocket_proxy_relay_and_throttling(monkeypatch):
             raise StopAsyncIteration
 
     def _fake_connect(*args, **kwargs):
+        captured_headers.update(kwargs.get("additional_headers") or {})
         return _FakeUpstreamWS()
 
     rl_main.limiter.reset()
@@ -295,6 +297,7 @@ def test_ratelimiter_websocket_proxy_relay_and_throttling(monkeypatch):
                 ws.send_text("hello-upstream")
 
             assert "hello-upstream" in sent_to_upstream
+            assert "x-forwarded-for" in captured_headers
 
             # Second immediate WebSocket connection exceeds max_requests=1 -> blocked before accept
             with pytest.raises(WebSocketDisconnect):

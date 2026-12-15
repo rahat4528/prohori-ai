@@ -31,7 +31,7 @@ You can experience the complete Prohori AI detection, triage, and mitigation wor
  │ 4. Verify Commands 👉 See instant iptables/nftables firewall rules generated for the IP│
  │ 5. Approve Defense 👉 Click "Approve Defense Countermeasure" (Human-in-the-Loop gate). │
  │ 6. Regional Parity 👉 Click "বাংলা" in the header to view the full interface in Bengali│
- │ 7. Audit Trail     👉 Click "..." in header → "Audit Log" to verify the immutable log. │
+ │ 7. Audit Trail     👉 Click "..." in header → "Audit Log" to verify the hash-chained log. │
  └────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -128,7 +128,7 @@ Modern organizations face relentless cyberattacks, but conventional defense solu
                              • Grounded intelligence panel (EN / বাংলা)     │
                              • Interactive Threat Chatbot with chips        │
                              • One-click HITL "Approve Defense" action      │
-                             • Append-only immutable audit trail drawer     │
+                             • Append-only hash-chained audit trail drawer  │
 ```
 
 ---
@@ -142,7 +142,7 @@ Modern organizations face relentless cyberattacks, but conventional defense solu
 
 ### 2. National Data Sovereignty & Zero Cloud Egress
 - In default **Bangladesh On-Premises Sovereign Mode**, zero bytes leave the local host (`127.0.0.1`).
-- All MITRE ATT&CK STIX documents, CVE records, vector embeddings, and LLM reasoning run 100% air-gapped on the local machine.
+- All MITRE ATT&CK STIX documents, CVE records, keyword retrieval (31 curated KB documents; `pgvector` semantic embeddings are planned roadmap), and local LLM reasoning run 100% air-gapped on the local machine.
 - Mandatory PII scrubbing scrubs passwords, API keys, JWT bearer tokens, and employee emails *before* logs reach any model or database.
 
 ### 3. Native Bilingual Bengali (বাংলা) & English Parity
@@ -163,7 +163,7 @@ Modern organizations face relentless cyberattacks, but conventional defense solu
 - The **"Approve Defense Countermeasure"** button acts as a formal gatekeeper:
   1. Operator reviews AI recommendation and verified MITRE citations.
   2. Clicking "Approve" adds the attacker IP to the active API Abuse Guard denylist and simulates perimeter firewall enforcement.
-  3. The decision, model version, timestamp, and justification are permanently committed to an **append-only, immutable audit trail** (`audit_logs` table) for forensic compliance.
+  3. The decision, model version, timestamp, and justification are committed to an **append-only, SHA-256 hash-chained audit trail** (`audit_logs` table, verifiable via `GET /audit/verify`). Note: the authenticated principal is derived from the verified `X-API-Key`/session cookie; any optional client `X-Operator-Id` header is treated as an advisory label only, not identity.
 
 ### 6. Trio of Defensive Lab Sensors
 - **Deception Honeypot (Port 8081)**: Lightweight decoy web service exposing fake login (`/auth/login`) and sensitive paths (`/.env`, `/wp-login.php`). Captures attacker reconnaissance without executing arbitrary code or touching host files.
@@ -517,7 +517,7 @@ Use this checklist to confirm that all layers of the Prohori AI platform are fun
 - [ ] **Incident Dossier Triage**: Click any alert in the feed (e.g. `Brute Force Suspected (192.168.1.189)`) &rarr; The right panel renders the Master Incident Dossier with telemetry metrics and MITRE technique tags.
 - [ ] **AI Threat Consultation**: Click quick-action chips (e.g. "Firewall commands", "MITRE Details") &rarr; The AI analyst generates instant, contextual remediation guidance and iptables commands.
 - [ ] **Human-in-the-Loop (HITL) Containment**: Click **"Approve Defense Countermeasure"** &rarr; The alert changes state to "Defense Verified", firewall rules lock in, and an entry is recorded.
-- [ ] **Immutable Audit Trail**: Click the top-right menu **"..."** &rarr; **"Audit Log"** &rarr; Verify that triage verdicts, analyst queries, and approved defense actions are permanently logged.
+- [ ] **Hash-Chained Audit Trail**: Click the top-right menu **"..."** &rarr; **"Audit Log"** &rarr; Verify that triage verdicts, analyst queries, and approved defense actions are recorded and pass `GET /audit/verify`.
 - [ ] **Bilingual Parity (English / বাংলা)**: Click the **"বাংলা"** button in the header &rarr; Entire interface, alerts, severity badges, and AI triage narratives switch immediately to native Bengali.
 - [ ] **Multi-Device Wi-Fi Detection & Live Dashboard**: Open `http://<SERVER-IP>:3000` from another device (phone/tablet/laptop) on the same Wi-Fi &rarr; Both devices appear in the **"Connected Devices"** panel with IP addresses, device names, and `● Online` status. Closing a tab immediately marks the device `○ Offline` in real-time across all connected screens.
 
@@ -575,13 +575,13 @@ In addition to local on-premises execution, Prohori AI is deployed across high-a
 | `GET` | `/events/{id}` | Retrieve full forensic event details |
 | `POST` | `/analyst/triage/{id}` | On-demand autonomous AI triage and MITRE ATT&CK technique mapping |
 | `POST` | `/analyst/ask` | Natural-language security Q&A with firewall command generation |
-| `POST` | `/analyst/ask/stream` | Real-time Server-Sent Events (SSE) streaming reasoning tokens |
+| `POST` | `/analyst/ask/stream` | Simulated chunked Server-Sent Events (SSE) stream over completed analyst answer |
 | `GET` | `/analyst/incidents` | Query correlated attack campaigns and lifecycle states |
 | `PATCH`| `/analyst/incidents/{id}/status` | Update incident lifecycle (`ACTIVE` &rarr; `CONTAINED` &rarr; `RESOLVED`) |
-| `GET` | `/knowledge/{doc_id}` | Retrieve STIX 2.1 MITRE technique or NIST CVE vulnerability card |
-| `GET` | `/analyst/knowledge/{doc_id}` | Contextual knowledge retrieval for operator research |
+| `GET` | `/analyst/knowledge/{doc_id}` | Contextual knowledge retrieval from curated 31-document KB |
 | `POST` | `/audit/approve` | Human-in-the-Loop containment approval and active firewall blocking |
-| `GET` | `/audit` | Inspect immutable append-only audit trail entries |
+| `GET` | `/audit` | Inspect append-only SHA-256 hash-chained audit trail entries |
+| `GET` | `/audit/verify` | Verify SHA-256 hash-chain continuity across audit entries |
 | `GET` | `/sovereignty/status` | Query current data sovereignty mode (`BANGLADESH_ON_PREM_ONLY`) |
 | `POST` | `/sovereignty/toggle` | Toggle sovereignty mode between on-premises and cloud-hybrid |
 | `POST` | `/demo/reset` | Clean demo state and reseed standard forensic attack telemetry |

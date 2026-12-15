@@ -5,8 +5,12 @@ Intercepts incoming HTTP and WebSocket `/stream` traffic, enforces sliding-windo
 and escalation, emits security events to the Prohori Event API, and enforces bounded request sizes.
 """
 
+import asyncio
 import logging
 import os
+import tempfile
+from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Any
 
 import anyio
@@ -19,7 +23,7 @@ from starlette.background import BackgroundTask
 from sensors.ip_utils import extract_client_ip
 
 from .limiter import build_configured_limiter
-from .middleware import RateLimitMiddleware
+from .middleware import RateLimitMiddleware, flush_ratelimiter_spool, load_ratelimiter_spool
 
 logger = logging.getLogger("prohori.ratelimiter.proxy")
 
@@ -36,15 +40,13 @@ HOP_BY_HOP_HEADERS = {
     "content-length",
 }
 
-app = FastAPI(
-    title="Prohori API Abuse Guard Service",
-    description="Protective defensive edge filter and rate limiter sensor",
-    version="0.1.0"
-)
-
 UPSTREAM_URL = os.getenv("UPSTREAM_URL", "http://api:8000")
 EVENT_API_URL = os.getenv("EVENT_API_URL", "http://api:8000")
 MAX_PROXY_BODY_BYTES = int(os.getenv("MAX_PROXY_BODY_BYTES", str(1024 * 1024)))
+_SPOOL_FLUSH_SECONDS = max(0.5, float(os.getenv("PROHORI_SPOOL_FLUSH_SECONDS", "5.0")))
+_SPOOL_PATH = Path(
+    os.getenv("RATELIMITER_QUEUE_FILE", str(Path(tempfile.gettempdir()) / "prohori_ratelimiter_spool.json"))
+)
 
 # Unified limiter factory shared with API default_limiter
 limiter = build_configured_limiter(default_max_requests=60)
@@ -55,6 +57,37 @@ _EMIT_STATUS: dict[str, Any] = {
     "last_emit_error": None,
 }
 
+
+async def _background_spool_flusher() -> None:
+    while True:
+        await asyncio.sleep(_SPOOL_FLUSH_SECONDS)
+        if _SPOOL_PATH.exists():
+            try:
+                await flush_ratelimiter_spool(EVENT_API_URL, _EMIT_STATUS, _SPOOL_PATH)
+            except Exception as exc:
+                logger.debug(f"Background ratelimiter spool flush deferred: {exc}")
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    task = asyncio.create_task(_background_spool_flusher())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
+
+app = FastAPI(
+    title="Prohori API Abuse Guard Service",
+    description="Protective defensive edge filter and rate limiter sensor",
+    version="0.1.0",
+    lifespan=_lifespan,
+)
+
 # Apply abuse guard middleware
 app.add_middleware(
     RateLimitMiddleware,
@@ -62,6 +95,7 @@ app.add_middleware(
     event_api_url=EVENT_API_URL,
     exempt_paths=["/healthz", "/guard/status"],
     emit_status=_EMIT_STATUS,
+    spool_path=_SPOOL_PATH,
 )
 
 
@@ -77,6 +111,7 @@ async def healthz():
         "last_emit_status": _EMIT_STATUS["last_emit_status"],
         "last_emit_at": _EMIT_STATUS["last_emit_at"],
         "last_emit_error": _EMIT_STATUS["last_emit_error"],
+        "queued_events": len(load_ratelimiter_spool(_SPOOL_PATH)),
     }
 
 
@@ -94,6 +129,7 @@ async def guard_status():
         "last_emit_status": _EMIT_STATUS["last_emit_status"],
         "last_emit_at": _EMIT_STATUS["last_emit_at"],
         "last_emit_error": _EMIT_STATUS["last_emit_error"],
+        "queued_events": len(load_ratelimiter_spool(_SPOOL_PATH)),
     }
 
 

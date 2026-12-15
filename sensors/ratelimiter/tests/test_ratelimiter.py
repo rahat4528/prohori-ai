@@ -307,4 +307,59 @@ def test_ratelimiter_websocket_proxy_relay_and_throttling(monkeypatch):
         rl_main.limiter.reset()
 
 
+@pytest.mark.asyncio
+async def test_ratelimiter_persistent_disk_spool_and_flush(tmp_path, monkeypatch):
+    """Step 5a: ratelimiter persists failed emits to disk and flushes when API recovers."""
+    from sensors.ratelimiter import middleware as mw
+
+    spool_file = tmp_path / "rl_spool.json"
+    emit_status: dict = {"last_emit_status": "never", "last_emit_at": None, "last_emit_error": None}
+    delivered: list[dict] = []
+
+    class _DownClient:
+        def __init__(self, *args, **kwargs):
+            assert kwargs.get("trust_env") is False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, json=None, headers=None):
+            raise RuntimeError("API unreachable")
+
+    class _UpResp:
+        status_code = 201
+
+    class _UpClient:
+        def __init__(self, *args, **kwargs):
+            assert kwargs.get("trust_env") is False
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, url, json=None, headers=None):
+            delivered.append(json)
+            return _UpResp()
+
+    sample = {"source": "ratelimiter", "severity": "medium", "type": "blocked_request", "details": {"source_ip": "198.51.100.7"}}
+    monkeypatch.setattr(mw.httpx, "AsyncClient", _DownClient)
+    sent = await mw.flush_ratelimiter_spool("http://127.0.0.1:8000", emit_status, spool_file, extra_payload=sample)
+    assert sent == 0
+    assert spool_file.exists()
+    assert len(mw.load_ratelimiter_spool(spool_file)) == 1
+    assert emit_status["last_emit_status"] == "error"
+
+    monkeypatch.setattr(mw.httpx, "AsyncClient", _UpClient)
+    sent_after = await mw.flush_ratelimiter_spool("http://127.0.0.1:8000", emit_status, spool_file)
+    assert sent_after == 1
+    assert len(delivered) == 1
+    assert not spool_file.exists()
+    assert emit_status["last_emit_status"] == "ok"
+
+
 

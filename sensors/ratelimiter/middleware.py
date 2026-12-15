@@ -4,10 +4,14 @@ Emits security events to the Prohori Event API whenever a client is rate-limited
 """
 
 import asyncio
+import json
 import logging
 import os
+import tempfile
+from collections import deque
 from collections.abc import Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -21,6 +25,92 @@ from .limiter import LimiterDecision, SlidingWindowRateLimiter
 
 logger = logging.getLogger("prohori.ratelimiter")
 
+_DEFAULT_SPOOL_PATH = Path(
+    os.getenv("RATELIMITER_QUEUE_FILE", str(Path(tempfile.gettempdir()) / "prohori_ratelimiter_spool.json"))
+)
+
+
+def load_ratelimiter_spool(spool_path: Path | None = None) -> deque[dict[str, Any]]:
+    path = spool_path or _DEFAULT_SPOOL_PATH
+    q: deque[dict[str, Any]] = deque(maxlen=200)
+    try:
+        if path.exists():
+            raw = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(raw, list):
+                for item in raw[-200:]:
+                    if isinstance(item, dict):
+                        q.append(item)
+    except Exception as exc:
+        logger.warning(f"Could not load ratelimiter spool {path}: {exc}")
+    return q
+
+
+def save_ratelimiter_spool(queue: deque[dict[str, Any]], spool_path: Path | None = None) -> None:
+    path = spool_path or _DEFAULT_SPOOL_PATH
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        items = list(queue)
+        if items:
+            path.write_text(json.dumps(items), encoding="utf-8")
+        elif path.exists():
+            path.unlink()
+    except Exception as exc:
+        logger.warning(f"Could not persist ratelimiter spool {path}: {exc}")
+
+
+async def flush_ratelimiter_spool(
+    event_api_url: str,
+    emit_status: dict[str, Any],
+    spool_path: Path | None = None,
+    extra_payload: dict[str, Any] | None = None,
+) -> int:
+    """Drain spooled blocked_request payloads (plus optional new payload) to Event API."""
+    path = spool_path or _DEFAULT_SPOOL_PATH
+    queue = load_ratelimiter_spool(path)
+    pending: list[dict[str, Any]] = list(queue)
+    queue.clear()
+    if extra_payload is not None:
+        pending.append(extra_payload)
+    if not pending:
+        return 0
+
+    headers = {"Content-Type": "application/json"}
+    api_key = (os.getenv("PROHORI_API_KEY") or "").strip()
+    if api_key:
+        headers["X-API-Key"] = api_key
+
+    delivered_count = 0
+    remaining: deque[dict[str, Any]] = deque(maxlen=200)
+    async with httpx.AsyncClient(timeout=2.0, trust_env=False) as client:
+        for idx, payload in enumerate(pending):
+            try:
+                resp = await client.post(
+                    f"{event_api_url.rstrip('/')}/events",
+                    json=payload,
+                    headers=headers,
+                )
+                if resp.status_code in (200, 201):
+                    emit_status["last_emit_status"] = "ok"
+                    emit_status["last_emit_at"] = datetime.now(UTC).isoformat()
+                    emit_status["last_emit_error"] = None
+                    delivered_count += 1
+                    continue
+                emit_status["last_emit_status"] = "error"
+                emit_status["last_emit_at"] = datetime.now(UTC).isoformat()
+                emit_status["last_emit_error"] = f"HTTP {resp.status_code}"
+                logger.error(f"Ratelimiter event emit returned HTTP {resp.status_code}; spooling.")
+            except Exception as e:
+                emit_status["last_emit_status"] = "error"
+                emit_status["last_emit_at"] = datetime.now(UTC).isoformat()
+                emit_status["last_emit_error"] = str(e)
+                logger.error(f"Could not forward ratelimiter event to {event_api_url}: {e}; spooling.")
+            for rem in pending[idx:]:
+                remaining.append(rem)
+            break
+
+    save_ratelimiter_spool(remaining, path)
+    return delivered_count
+
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
     def __init__(
@@ -32,6 +122,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         exempt_paths: list[str] | None = None,
         emit_status: dict[str, Any] | None = None,
         exempt_predicate: Callable[[Request], bool] | None = None,
+        spool_path: Path | None = None,
     ):
         super().__init__(app)
         self.limiter = limiter or SlidingWindowRateLimiter()
@@ -40,6 +131,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         self.exempt_paths = exempt_paths or ["/healthz", "/docs", "/openapi.json", "/stream"]
         self.exempt_paths_set = {p.rstrip("/") or "/" for p in self.exempt_paths}
         self.exempt_predicate = exempt_predicate
+        self.spool_path = spool_path or _DEFAULT_SPOOL_PATH
         self._bg_tasks: set[asyncio.Task[Any]] = set()
         self.emit_status: dict[str, Any] = (
             emit_status
@@ -84,33 +176,13 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
             except Exception as e:
                 logger.warning(f"Error executing internal event callback: {e}")
 
-        # Otherwise send via HTTP to Event API
-        headers = {"Content-Type": "application/json"}
-        api_key = (os.getenv("PROHORI_API_KEY") or "").strip()
-        if api_key:
-            headers["X-API-Key"] = api_key
-        try:
-            async with httpx.AsyncClient(timeout=2.0, trust_env=False) as client:
-                resp = await client.post(
-                    f"{self.event_api_url}/events",
-                    json=event_payload,
-                    headers=headers,
-                )
-                if resp.status_code in (200, 201):
-                    self.emit_status["last_emit_status"] = "ok"
-                    self.emit_status["last_emit_at"] = datetime.now(UTC).isoformat()
-                    self.emit_status["last_emit_error"] = None
-                    logger.info(f"Emitted ratelimiter event for {ip} -> {decision.escalation}")
-                else:
-                    self.emit_status["last_emit_status"] = "error"
-                    self.emit_status["last_emit_at"] = datetime.now(UTC).isoformat()
-                    self.emit_status["last_emit_error"] = f"HTTP {resp.status_code}"
-                    logger.error(f"Ratelimiter event emit returned HTTP {resp.status_code}")
-        except Exception as e:
-            self.emit_status["last_emit_status"] = "error"
-            self.emit_status["last_emit_at"] = datetime.now(UTC).isoformat()
-            self.emit_status["last_emit_error"] = str(e)
-            logger.error(f"Could not forward ratelimiter event to {self.event_api_url}: {e}")
+        # Otherwise send via HTTP to Event API with persistent disk spool fallback
+        await flush_ratelimiter_spool(
+            event_api_url=self.event_api_url,
+            emit_status=self.emit_status,
+            spool_path=self.spool_path,
+            extra_payload=event_payload,
+        )
 
     async def dispatch(self, request: Request, call_next) -> Response:
         path = request.url.path

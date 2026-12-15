@@ -212,21 +212,22 @@ The backend exposes 18 verified REST & WebSocket endpoints across 4 functional d
 |---|---|---|---|---|---|
 | `GET` | `/healthz` | System | Public | None | Health check returning API uptime, database status (`connected`), and version (`1.0.0`). |
 | `POST` | `/events` | Ingestion | Opt-in (`X-API-Key`) | `EventCreate` (JSON) | Ingests raw telemetry; immediately redacts credentials/PII; triggers autonomous triage (<35ms). |
-| `GET` | `/events` | Ingestion | Public | `limit`, `offset`, `source`, `severity` | Retrieves historical and live security events with pagination and filtering. |
-| `GET` | `/events/{id}` | Ingestion | Public | Path: `id` (UUID) | Retrieves specific event with full forensic details, MITRE citations, and analyst narratives. |
-| `POST` | `/demo/reset` | Testing | Opt-in (`X-API-Key`) | None | Resets in-memory/database state to a clean slate for pitch demonstrations. |
-| `POST` | `/analyst/triage/{id}` | Analyst | Opt-in (`X-API-Key`) | Path: `id` (UUID) | Manually re-runs autonomous AI triage and MITRE ATT&CK grounding on an event. |
-| `POST` | `/analyst/ask` | Chatbot | Public | `AskRequest` (`query`, `language`, `event_context`) | AI SOC Analyst Q&A. Answers firewall commands, primary vector, attacker IP, and insider threat assessment in EN/BN. |
-| `POST` | `/analyst/ask/stream` | Chatbot | Public | `AskRequest` (`query`, `language`) | SSE (Server-Sent Events) streaming delivering token-by-token reasoning in real time. |
-| `GET` | `/analyst/incidents` | Correlation | Public | None | Returns correlated multi-stage attack incidents grouped by source IP. |
-| `PATCH` | `/analyst/incidents/{id}/status` | Incident | Opt-in (`X-API-Key`) | `IncidentStatusUpdate` (`status`: ACTIVE/CONTAINED/RESOLVED) | Human operator transitions incident lifecycle; logs operator ID and operational notes. |
-| `GET` | `/analyst/knowledge/{doc_id}` | Grounding | Public | Path: `doc_id` (e.g. `T1110.001`) | Retrieves full STIX 2.1 knowledge item, description, CWE mapping, and mitigation steps. |
-| `GET` | `/knowledge/{doc_id}` | Grounding | Public | Path: `doc_id` (e.g. `CVE-2023-38606`) | Root alias for direct knowledge base lookup by MITRE technique or CVE identifier. |
-| `POST` | `/audit/approve` | HITL Gate | Opt-in (`X-API-Key`) | `action_id`, `target_resource`, `action_type` | Enforces defensive containment (adds attacker IP to rate-limiter blocklist) and logs audit entry. |
-| `GET` | `/audit` | Audit | Public | `limit`, `offset` | Retrieves append-only immutable audit trail recording every reasoning step and approved defense. |
-| `GET` | `/sovereignty/status` | Sovereignty | Public | None | Returns active data sovereignty mode (`BANGLADESH_ON_PREM_ONLY` / `CLOUD_HYBRID`) and active LLM provider. |
-| `POST` | `/sovereignty/toggle` | Sovereignty | Opt-in (`X-API-Key`) | `{"mode": "local" \| "cloud"}` | Toggles between local offline sovereignty (Ollama/offline RAG) and cloud acceleration. |
-| `WS` | `/stream` | Real-Time | Public | Native WebSocket handshake | Real-time event bus broadcasting `new_event`, `event_enriched`, and `incident_status_changed`. |
+| `GET` | `/events` | Ingestion | Required (`X-API-Key` / cookie) | `limit`, `offset`, `source`, `severity` | Retrieves historical and live security events with pagination and filtering. |
+| `GET` | `/events/{id}` | Ingestion | Required (`X-API-Key` / cookie) | Path: `id` (UUID) | Retrieves specific event with full forensic details, MITRE citations, and analyst narratives. |
+| `POST` | `/demo/reset` | Testing | Required (`X-API-Key` / cookie) | None | Resets events, incidents, and blocked IPs/denylist while preserving hash-chained audit logs. |
+| `POST` | `/analyst/triage/{id}` | Analyst | Required (`X-API-Key` / cookie) | Path: `id` (UUID) | Manually re-runs autonomous AI triage and MITRE ATT&CK grounding on an event. |
+| `POST` | `/analyst/ask` | Chatbot | Required (`X-API-Key` / cookie, rate-limited) | `AskRequest` (`query`, `language`, `event_context`) | AI SOC Analyst Q&A (60s per-IP window, 2,000-char cap) in EN/BN. |
+| `POST` | `/analyst/ask/stream` | Chatbot | Required (`X-API-Key` / cookie, rate-limited) | `AskRequest` (`query`, `language`) | Simulated chunked SSE stream over completed analyst answer. |
+| `GET` | `/analyst/incidents` | Correlation | Required (`X-API-Key` / cookie) | None | Read-only list of correlated attack incidents grouped by source IP & time window. |
+| `PATCH` | `/analyst/incidents/{id}/status` | Incident | Required (`X-API-Key` / cookie) | `IncidentStatusUpdate` (`status`: ACTIVE/CONTAINED/RESOLVED) | Human operator transitions incident lifecycle; binds actor to verified principal. |
+| `GET` | `/analyst/knowledge/{doc_id}` | Grounding | Required (`X-API-Key` / cookie) | Path: `doc_id` (e.g. `T1110.001`) | Retrieves curated 31-document KB entry, CWE mapping, and mitigation steps. |
+| `POST` | `/audit/approve` | HITL Gate | Required (`X-API-Key` / cookie) | `action_id`, `target`, `action_type` | Validates IP (`422` on invalid IP for IP actions), enforces block honestly, and records hash-chained entry. |
+| `GET` | `/audit` | Audit | Required (`X-API-Key` / cookie) | `limit`, `offset` | Retrieves append-only SHA-256 hash-chained audit trail. |
+| `GET` | `/audit/verify` | Audit | Required (`X-API-Key` / cookie) | None | Verifies SHA-256 hash-chain continuity across ordered audit entries. |
+| `GET` | `/audit/handover` | Audit | Required (`X-API-Key` / cookie) | `hours` (1–720), `lang` (`en` \| `bn`) | Generates deterministic offline EN/BN shift handover report grounded in DB rows. |
+| `GET` | `/sovereignty/status` | Sovereignty | Required (`X-API-Key` / cookie) | None | Returns active data sovereignty mode (`BANGLADESH_ON_PREM_ONLY` / `CLOUD_HYBRID`) and active backend. |
+| `POST` | `/sovereignty/toggle` | Sovereignty | Required (`X-API-Key` / cookie) | `{"mode": "local" \| "cloud"}` | Persists sovereignty toggle in DB and hot-reloads provider instances. |
+| `WS` | `/stream` | Real-Time | Required (header / cookie / subprotocol / query) | Native WebSocket handshake | Real-time event bus broadcasting `new_event`, `event_enriched`, and `incident_status_changed`. |
 | `GET` | `/docs` | Documentation | Public | None | Interactive OpenAPI Swagger UI documentation sandbox. |
 
 ##### Environment Variables Required on Render:
@@ -377,20 +378,22 @@ The backend exposes 18 verified endpoints across ports 8000, 8081, 8082, and 808
 | `GET` | `/architecture` | 8000 | None | None | `200 OK` (JSON) | Structured architectural metadata and subsystem topology. |
 | `GET` | `/security` | 8000 | None | None | `200 OK` (JSON) | Security controls, isolation boundaries, and PII scrubbing policies. |
 | `GET` | `/events` | 8000 | None | Query params: `limit`, `offset`, `severity`, `source` | `200 OK` (List[JSON]) | Retrieve ingested security events with filtering and pagination. |
-| `GET` | `/events/{id}` | 8000 | None | Path: UUID | `200 OK` / `404 Not Found` | Fetch detailed alert telemetry, scrubbed payload, and AI verdicts. |
-| `POST` | `/events` | 8000 | Opt-In (`X-API-Key`) | `source`, `severity`, `type`, `details` | `201 Created` | Ingest security telemetry. Performs fast deterministic triage (~30ms) and schedules async LLM enrichment. |
-| `POST` | `/analyst/triage/{id}` | 8000 | Opt-In (`X-API-Key`) | Path: UUID | `200 OK` (JSON) | Re-runs AI triage agent against updated MITRE ATT&CK knowledge base. |
-| `POST` | `/analyst/ask` | 8000 | None | `query` (string, EN or বাংলা) | `200 OK` (JSON) | Interactive bilingual AI threat investigation and reasoning Q&A. |
-| `POST`| `/analyst/ask/stream`| 8000 | None | JSON: `query` | `200 OK` (SSE) | Server-Sent Events (SSE) streaming token output from AI Analyst. |
-| `GET` | `/analyst/incidents`| 8000 | None | None | `200 OK` (List[JSON]) | Lists correlated multi-stage attack campaigns (e.g. `INC-2026-FFFF40`). |
-| `PATCH`| `/analyst/incidents/{id}/status` | 8000 | Opt-In (`X-API-Key`) | `status`: `ACTIVE` / `CONTAINED` / `RESOLVED` | `200 OK` (JSON) | Transitions incident lifecycle state; updates incident timeline. |
-| `GET` | `/analyst/knowledge/{id}` | 8000 | None | Path: MITRE ID or CVE | `200 OK` (JSON) | Retrieves STIX 2.1 knowledge bundles or NIST CVE mitigation records. |
-| `GET` | `/sovereignty/status` | 8000 | None | None | `200 OK` (JSON) | Returns current mode (`BANGLADESH_ON_PREM_ONLY` or `CLOUD_HYBRID`). |
-| `POST` | `/sovereignty/toggle` | 8000 | Opt-In (`X-API-Key`) | `mode` (`"local"` \| `"cloud"`) | `200 OK` (JSON) | Toggles between local air-gapped sovereignty and cloud acceleration. |
-| `GET` | `/audit` | 8000 | None | Query: `limit`, `offset` | `200 OK` (List[JSON]) | Queries append-only audit trail recording model choices and operator actions. |
-| `POST` | `/audit/approve` | 8000 | Opt-In (`X-API-Key`) | `action_id`, `target`, `action_type`, `operator_id` | `200 OK` (JSON) | Human-in-the-Loop approval. Blocks adversary IP on live edge proxy (with DB persistence). |
-| `DELETE` | `/ratelimiter/denylist/{ip}` | 8000 | Opt-In (`X-API-Key`) | Path: IP | `200 OK` (JSON) | Operator unblock action; logs `DENYLIST_UNBLOCKED` audit entry. |
-| `GET` | `/stream` | 8000 | Opt-In (`X-API-Key` / `?api_key=`) | WebSocket Protocol | `101 Switching Protocols` | Bi-directional WebSocket stream broadcasting live alerts and updates. |
-| `GET` | `/guard/status` | 8082 | None | None | `200 OK` (JSON) | API Abuse Guard status, sliding window limits, and active block counts. |
-| `GET` | `/allowlist` | 8083 | None | None | `200 OK` (JSON) | Asset Discovery allowed CIDR subnets (`127.0.0.1`, `10.0.0.0/8`, etc.). |
-| `POST` | `/scan` | 8083 | Opt-In (`X-API-Key`) | `target`, `ports` | `200 OK` (JSON) | Triggers allowlisted host vulnerability and open port discovery. |
+| `GET` | `/events/{id}` | 8000 | Required (`X-API-Key` / cookie) | Path: UUID | `200 OK` / `404 Not Found` | Fetch detailed alert telemetry, scrubbed payload, and AI verdicts. |
+| `POST` | `/events` | 8000 | Required (`X-API-Key` / cookie) | `source`, `severity`, `type`, `details` | `201 Created` | Ingest security telemetry. Performs fast deterministic triage (~30ms) and schedules async LLM enrichment. |
+| `POST` | `/analyst/triage/{id}` | 8000 | Required (`X-API-Key` / cookie) | Path: UUID | `200 OK` (JSON) | Re-runs AI triage agent against updated MITRE ATT&CK knowledge base. |
+| `POST` | `/analyst/ask` | 8000 | Required (`X-API-Key` / cookie, rate-limited) | `query` (string, EN or বাংলা) | `200 OK` (JSON) | Interactive bilingual AI threat investigation and reasoning Q&A. |
+| `POST`| `/analyst/ask/stream`| 8000 | Required (`X-API-Key` / cookie, rate-limited) | JSON: `query` | `200 OK` (SSE) | Simulated chunked SSE stream over completed analyst answer. |
+| `GET` | `/analyst/incidents`| 8000 | Required (`X-API-Key` / cookie) | None | `200 OK` (List[JSON]) | Read-only list of correlated attack campaigns. |
+| `PATCH`| `/analyst/incidents/{id}/status` | 8000 | Required (`X-API-Key` / cookie) | `status`: `ACTIVE` / `CONTAINED` / `RESOLVED` | `200 OK` (JSON) | Transitions incident lifecycle state; updates incident timeline. |
+| `GET` | `/analyst/knowledge/{id}` | 8000 | Required (`X-API-Key` / cookie) | Path: MITRE ID or CVE | `200 OK` (JSON) | Retrieves curated KB entry or CVE mitigation record. |
+| `GET` | `/sovereignty/status` | 8000 | Required (`X-API-Key` / cookie) | None | `200 OK` (JSON) | Returns current mode (`BANGLADESH_ON_PREM_ONLY` or `CLOUD_HYBRID`). |
+| `POST` | `/sovereignty/toggle` | 8000 | Required (`X-API-Key` / cookie) | `mode` (`"local"` \| `"cloud"`) | `200 OK` (JSON) | Toggles between local sovereignty (default) and cloud mode (persisted in DB). |
+| `GET` | `/audit` | 8000 | Required (`X-API-Key` / cookie) | Query: `limit`, `offset` | `200 OK` (List[JSON]) | Queries append-only SHA-256 hash-chained audit trail. |
+| `GET` | `/audit/verify` | 8000 | Required (`X-API-Key` / cookie) | None | `200 OK` (JSON) | Verifies SHA-256 hash-chain integrity across audit rows. |
+| `GET` | `/audit/handover` | 8000 | Required (`X-API-Key` / cookie) | `hours`, `lang` (`en` \| `bn`) | `200 OK` (JSON) | Deterministic offline EN/BN shift handover report. |
+| `POST` | `/audit/approve` | 8000 | Required (`X-API-Key` / cookie) | `action_id`, `target`, `action_type` | `200 OK` / `422` | Human-in-the-Loop approval (`PERIMETER_FIREWALL_DROP`, `FIREWALL_BLOCK_IP`, etc.). |
+| `DELETE` | `/ratelimiter/denylist/{ip}` | 8000 | Required (`X-API-Key` / cookie) | Path: IP | `200 OK` (JSON) | Operator unblock action; logs `DENYLIST_UNBLOCKED` audit entry. |
+| `GET` | `/stream` | 8000 | Required (header / cookie / subprotocol / query) | WebSocket Protocol | `101 Switching Protocols` | Bi-directional WebSocket stream broadcasting live alerts and updates. |
+| `GET` | `/guard/status` | 8082 | None | None | `200 OK` (JSON) | API Abuse Guard status, emit health, and active block counts. |
+| `GET` | `/allowlist` | 8083 | Required (`X-API-Key`) | None | `200 OK` (JSON) | Asset Discovery allowed CIDR subnets (loopback only by default). |
+| `POST` | `/scan` | 8083 | Required (`X-API-Key`) | `target`, `ports` | `200 OK` (JSON) | Triggers allowlisted host vulnerability and open port discovery. |

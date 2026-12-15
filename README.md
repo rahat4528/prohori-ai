@@ -167,7 +167,7 @@ Modern organizations face relentless cyberattacks, but conventional defense solu
 
 ### 6. Trio of Defensive Lab Sensors
 - **Deception Honeypot (Port 8081)**: Lightweight decoy web service exposing fake login (`/auth/login`) and sensitive paths (`/.env`, `/wp-login.php`). Captures attacker reconnaissance without executing arbitrary code or touching host files.
-- **API Abuse Guard (Port 8082)**: High-performance reverse proxy implementing sliding token-bucket rate limiting (warn &rarr; temp block &rarr; extended block) returning HTTP 429.
+- **API Abuse Guard (Port 8082)**: High-performance reverse proxy implementing sliding token-bucket rate limiting (warn &rarr; temp block &rarr; extended block) returning HTTP 429, plus a rate-limited `/stream` WebSocket proxy and persistent disk spool with background flush.
 - **Asset Discovery Sensor (Port 8083)**: Network reconnaissance sensor that checks local infrastructure for unpatched CVEs, strictly enforcing target CIDR allowlists with HTTP 403.
 
 ---
@@ -476,7 +476,7 @@ Choose the launch method that fits your workflow:
      .\.venv\Scripts\python.exe scripts/verify_live_ui.py
      ```
 - **Expected Output**:
-  - Pytest: `100+ passed` (+ Vitest `3 passed`)
+  - Pytest: `110 passed` (+ Vitest `6 passed`)
   - Ruff & Mypy: `All checks passed!` / `Success: no issues found`
   - Palette Linter: `[PASS] 100% Palette Compliance! Zero unauthorized colors detected.`
   - Oxlint: `Found 0 warnings and 0 errors.`
@@ -582,6 +582,7 @@ In addition to local on-premises execution, Prohori AI is deployed across high-a
 | `POST` | `/audit/approve` | Human-in-the-Loop containment approval and active firewall blocking |
 | `GET` | `/audit` | Inspect append-only SHA-256 hash-chained audit trail entries |
 | `GET` | `/audit/verify` | Verify SHA-256 hash-chain continuity across audit entries |
+| `GET` | `/audit/handover` | Generate offline EN/BN shift handover report from real DB data (`?hours=12&lang=en\|bn`) |
 | `GET` | `/sovereignty/status` | Query current data sovereignty mode (`BANGLADESH_ON_PREM_ONLY`) |
 | `POST` | `/sovereignty/toggle` | Toggle sovereignty mode between on-premises and cloud-hybrid |
 | `POST` | `/demo/reset` | Clean demo state and reseed standard forensic attack telemetry |
@@ -602,7 +603,7 @@ For complete cloud configuration details, environment variables, and Docker para
 Prohori AI includes an expanded, verified test and benchmark suite covering security, concurrency, sensors, AI grounding, and frontend quality (`docs/JUDGE_REVIEW.md` documents the full audit & results):
 
 ```bash
-# 1. Run all Pytest suites (100+ passed):
+# 1. Run all Pytest suites (110 passed; pinned snapshots in requirements.lock / requirements-dev.lock):
 pytest -v
 
 # 2. Run static analysis, type-checking, and palette audit:

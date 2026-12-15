@@ -9,7 +9,7 @@ Prohori AI is engineered strictly for **defensive security monitoring** inside a
 ## 1. Non-Negotiable Defensive Guardrails
 
 ### A. Strict Target Allowlist Boundary & SSRF/CRLF Guard
-- The **Asset Discovery Sensor** (`sensors/discovery/`) CANNOT scan any host or subnet not explicitly present on the configured **`DISCOVERY_ALLOWLIST`** (environment variable comma-separated list; defaults in `sensors/discovery/guard.py` to `127.0.0.1`, `localhost`, `::1`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, and `10.10.10.0/24`).
+- The **Asset Discovery Sensor** (`sensors/discovery/`) CANNOT scan any host or subnet not explicitly present on the configured **`DISCOVERY_ALLOWLIST`** (defaults to **loopback only**: `127.0.0.1`, `localhost`, `::1`; private LAN CIDRs require explicit env opt-in).
 - **Enforcement in Code (`sensors/discovery/guard.py` & `sensors/discovery/scanner.py`):**
   - Evaluates all targets against allowlisted hostnames and IPv4/IPv6 CIDR masks, unwrapping IPv4-mapped IPv6 addresses (`::ffff:...`).
   - Unconditionally blocks cloud metadata endpoints (`169.254.169.254`, `metadata.google.internal`, `metadata.goog`, `metadata`, `fd00:ec2::254`) and link-local ranges (`169.254.0.0/16`, `fe80::/10`), including DNS-resolved target checks to stop DNS rebinding or RFC-1918/IPv6-mapped SSRF bypasses.
@@ -40,7 +40,7 @@ Under NO circumstances does Prohori AI execute destructive counter-attacks or au
 4. **Enforcement Scope (`api/app/routes/sovereignty.py`, `api/app/main.py`):**
    - **Live + Persistent API Edge Enforcement:** Approving an IP block persists a `BlockedIPRecord` in SQLite/PostgreSQL (restored automatically on server restart via `_restore_persisted_denylist()`), adds the IP to `default_limiter.add_to_denylist` (blocking subsequent requests with **HTTP `403`** until optional `ttl_seconds` expiry or explicit `DELETE /ratelimiter/denylist/{ip}` removal), and transitions matching `ACTIVE` incidents for that IP to `CONTAINED`.
    - **Owner Anti-Lockout Guard:** Refuses (**HTTP `400`**) to block any IP/CIDR in `ADMIN_ALLOWLIST_IPS` or the caller's own resolved IP (`ALLOW_SELF_BLOCK=false` by default).
-   - **Simulated Perimeter Firewall Enforcement:** Host OS firewall commands (`iptables`/`nftables`/UFW/Cisco ACL) remain copy-ready payloads (`enforcement_policy: "PERIMETER_FIREWALL_DROP"`) for operator/SIEM execution rather than directly mutating host kernel routing tables.
+   - **Simulated Perimeter Firewall Enforcement:** Host OS firewall commands (`iptables`/`nftables`/UFW/Cisco ACL) remain copy-ready payloads (`enforcement_policy: "PERIMETER_FIREWALL_DROP"`) for operator/SIEM execution rather than directly mutating host kernel routing tables. Unparseable IP targets for IP-targeted actions are rejected with **HTTP `422`**.
 
 ---
 
@@ -54,29 +54,29 @@ Under NO circumstances does Prohori AI execute destructive counter-attacks or au
   - When cloud mode is explicitly toggled ON and API keys are supplied, only scrubbed event payloads/prompts leave the host over HTTPS.
 - **PII & Secret Redaction (`analyst/redaction.py`):**
   - Enforced across ingestion (`POST /events`), rate-limit block callbacks (`on_rate_limit_block`), and analyst Q&A (`sanitize_for_analyst()` in `analyst/ask.py`) prior to DB persistence or LLM invocation.
-  - Scrubs sensitive dictionary keys (`password`, `secret`, `api_key`, `token`, `authorization`, etc.), JWTs, `Bearer` tokens, `key=value` credential assignments (`API_KEY_REGEX`), platform/vendor keys (`GENERIC_SECRET_REGEX`: GitHub `ghp_`/`github_pat_`, AWS `AKIA`, Anthropic `sk-ant-`, OpenAI `sk-`, Groq `gsk_`, Gemini `AIza`), and email addresses.
+  - Scrubs sensitive dictionary keys (`password`, `secret`, `api_key`, `token`, `authorization`, etc.), JWTs, `Bearer` tokens, `key=value` credential assignments (`API_KEY_REGEX`), platform/vendor keys (`GENERIC_SECRET_REGEX`: GitHub `ghp_`/`github_pat_`, AWS `AKIA`, Anthropic `sk-ant-`, OpenAI `sk-`, Groq `gsk_`, Gemini `AIza`), and email addresses. Non-secret honeypot password metadata keys (`password_length`, `password_classes`, `password_is_common`, `password_fingerprint`) are allowlisted for triage without storing plaintext passwords.
 
 ---
 
 ## 4. API Authentication, Proxy Anti-Spoofing & HTTP Hardening
 
-### A. Opt-In API Key Authentication (`api/app/auth.py` & `sensors/discovery/main.py`)
-To support frictionless local hackathon evaluation while enforcing authentication in production, Prohori implements **Opt-In API Key Authentication** via `PROHORI_API_KEY` using constant-time `secrets.compare_digest`:
+### A. Fail-Closed API Key & Session Cookie Authentication (`api/app/auth.py` & `sensors/discovery/main.py`)
+Prohori enforces **fail-closed authentication** via `PROHORI_API_KEY` (constant-time `secrets.compare_digest`) and HMAC-SHA256 signed `HttpOnly` session cookies (`prohori_session`):
 
-- **Protected HTTP & WebSocket Endpoints:**
-  - `POST /events` (telemetry ingestion)
-  - `POST /demo/reset` (demo state reset)
-  - `POST /devices/scan` and `POST /devices/register` (LAN scan & device registration)
-  - `WS /stream` (validated via `X-API-Key` header or `?api_key=` / `?token=` query param; closes with code `1008` on failure)
-  - `POST /analyst/triage/{event_id}` (manual re-triage)
-  - `PATCH /analyst/incidents/{incident_id}/status` (incident lifecycle transitions)
-  - `POST /audit/approve` (HITL countermeasure approval)
-  - `DELETE /ratelimiter/denylist/{ip}` (operator IP unblock)
-  - `POST /sovereignty/toggle` (local/cloud mode switch)
-  - `POST /scan` on `sensors/discovery/` (`verify_discovery_api_key`)
+- **Public Endpoints:** Only `/` and `/healthz` (plus `/auth/login`, `/auth/logout`, `/auth/session`).
+- **Protected HTTP & WebSocket Endpoints (all require auth):**
+  - `GET /events`, `GET /events/{id}`, `POST /events`
+  - `GET /devices`, `POST /devices/scan`, `POST /devices/register`
+  - `POST /analyst/triage/{event_id}`, `POST /analyst/ask`, `POST /analyst/ask/stream`, `GET /analyst/incidents`, `PATCH /analyst/incidents/{incident_id}/status`, `GET /analyst/knowledge/{doc_id}`
+  - `GET /audit`, `GET /audit/verify`, `GET /audit/handover`, `POST /audit/approve`
+  - `GET /ratelimiter/denylist`, `DELETE /ratelimiter/denylist/{ip}`
+  - `GET /sovereignty/status`, `POST /sovereignty/toggle`, `POST /demo/reset`
+  - `WS /stream` (validated via `X-API-Key`, session cookie, `Sec-WebSocket-Protocol`, or `?api_key=` / `?token=`; closes with code `1008` on failure)
+  - `POST /scan` and `GET /allowlist` on `sensors/discovery/`
 - **Behavior & Default State:**
-  - **If `PROHORI_API_KEY` is UNSET/blank:** Protected endpoints allow local demo requests and the API logs a startup `UNPROTECTED DEMO MODE` warning.
-  - **If `PROHORI_API_KEY` is SET:** Requests missing or supplying an invalid `X-API-Key` are rejected with **HTTP `401` Unauthorized** (or WebSocket close `1008`).
+  - **If `PROHORI_API_KEY` is UNSET and `DEMO_MODE` is not `true`:** Event API and Discovery Sensor **refuse to start** (fail-closed).
+  - **If `DEMO_MODE=true` is explicitly set:** Unauthenticated local demo access is allowed with a loud startup warning and visible UI banner.
+  - **Operator Anti-Lockout:** Verified `X-API-Key`/cookie sessions, `/auth/session`, and `/auth/logout` are exempt from the API edge rate limiter so polling during an incident cannot lock out the legitimate operator.
 
 ### B. Trusted-Proxy Anti-Spoofing (`sensors/ip_utils.py`)
 - `TRUSTED_PROXY_IPS` is empty and `ALLOW_CLIENT_IP_HEADER=false` by default, so untrusted peers cannot spoof `X-Forwarded-For` or `X-Client-IP`.
@@ -92,7 +92,7 @@ To support frictionless local hackathon evaluation while enforcing authenticatio
 ## 5. Threat Modeling & Residual Risk Disclosures
 
 - **Prompt Injection:** Secrets and personal data are redacted before prompting and returned MITRE/CVE identifiers are validated against local knowledge docs; however, prompt injection cannot be 100% eliminated for arbitrary adversarial free-text logs.
-- **Audit Log Immutability:** Audit records live in an append-only `audit_logs` relational table; cryptographic hash-chaining across sequential rows remains a future roadmap enhancement.
+- **Audit Log Integrity:** Audit records live in an append-only `audit_logs` relational table with **SHA-256 hash chaining** across ordered rows (`prev_hash` → `entry_hash`), verifiable via `GET /audit/verify`. External WORM storage/anchoring remains a future production enhancement.
 - **OS-Level Firewall Execution:** Host `iptables`/`nftables` enforcement requires explicit external agent/webhook wiring outside the Python API process.
 
 ---

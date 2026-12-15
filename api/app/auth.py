@@ -117,6 +117,18 @@ def has_valid_api_key(provided: str | None) -> bool:
     return secrets.compare_digest(provided, configured_key)
 
 
+def is_authenticated_request(request: Request) -> bool:
+    """Return True strictly when request presents a verified X-API-Key or signed session cookie."""
+    configured_key = get_configured_api_key()
+    if not configured_key:
+        return False
+    x_api_key = request.headers.get("x-api-key")
+    if x_api_key and secrets.compare_digest(x_api_key, configured_key):
+        return True
+    session_cookie = request.cookies.get(SESSION_COOKIE_NAME)
+    return verify_session_token(session_cookie) is not None
+
+
 async def verify_api_key(
     request: Request,
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),

@@ -51,6 +51,7 @@ from .audit import record_audit_entry
 from .auth import (
     ensure_auth_configured,
     get_configured_api_key,
+    is_authenticated_request,
     is_demo_mode,
     verify_api_key,
     verify_ws_api_key,
@@ -96,8 +97,8 @@ logger = logging.getLogger("prohori.api")
 _background_tasks: set[asyncio.Task[Any]] = set()
 # Dedup index: fingerprint -> (event_uuid, last_seen_monotonic)
 _recent_fingerprints: dict[str, tuple[UUID, float]] = {}
-# Optional explicit Idempotency-Key cache: key -> (event_uuid, created_monotonic)
-_recent_idempotency_keys: dict[str, tuple[UUID, float]] = {}
+# Optional explicit Idempotency-Key cache: key -> (event_uuid, payload_fingerprint, created_monotonic)
+_recent_idempotency_keys: dict[str, tuple[UUID, str, float]] = {}
 _FP_LOCKS_BY_LOOP: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, list[asyncio.Lock]] = (
     weakref.WeakKeyDictionary()
 )
@@ -508,7 +509,8 @@ if HAS_RATE_LIMITER:
         limiter=default_limiter,
         event_api_url="http://127.0.0.1:8000",
         event_callback=on_rate_limit_block,
-        exempt_paths=["/", "/healthz", "/docs", "/openapi.json", "/stream"]
+        exempt_paths=["/", "/healthz", "/docs", "/openapi.json", "/stream", "/auth/session", "/auth/logout"],
+        exempt_predicate=is_authenticated_request,
     )
 
 
@@ -646,12 +648,6 @@ async def ingest_event(
             headers={"Retry-After": str(ingest_decision.retry_after)},
         )
     clean_idem = idempotency_key.strip()[:128] if idempotency_key and idempotency_key.strip() else None
-    if clean_idem:
-        cached_idem = _recent_idempotency_keys.get(clean_idem)
-        if cached_idem:
-            existing_idem = await db.get(EventRecord, cached_idem[0])
-            if existing_idem:
-                return safe_event_from_record(existing_idem)
 
     analyst_payload: dict[str, Any] | None = None
     severity_val = event_in.severity.value
@@ -664,6 +660,19 @@ async def ingest_event(
     fingerprint = _compute_event_fingerprint(
         event_in.source.value, scrubbed_type, scrubbed_details
     )
+    if clean_idem:
+        cached_idem = _recent_idempotency_keys.get(clean_idem)
+        if cached_idem:
+            cached_id, cached_fp, _cached_ts = cached_idem
+            if cached_fp != fingerprint:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Idempotency-Key was already used with a different event payload.",
+                )
+            existing_idem = await db.get(EventRecord, cached_id)
+            if existing_idem:
+                return safe_event_from_record(existing_idem)
+
     scrubbed_details["fingerprint"] = fingerprint
     scrubbed_details.setdefault("occurrence_count", 1)
     event_in.details = scrubbed_details
@@ -687,7 +696,7 @@ async def ingest_event(
                     await db.refresh(prev_record)
                     _recent_fingerprints[fingerprint] = (prev_record.id, now_mono)
                     if clean_idem:
-                        _recent_idempotency_keys[clean_idem] = (prev_record.id, now_mono)
+                        _recent_idempotency_keys[clean_idem] = (prev_record.id, fingerprint, now_mono)
                     dedup_out = safe_event_from_record(prev_record)
                     target_ip = str(updated_details.get("source_ip") or updated_details.get("target_host") or "internal_lab")
                     try:
@@ -780,7 +789,7 @@ async def ingest_event(
         if clean_idem:
             if len(_recent_idempotency_keys) > 2000:
                 _recent_idempotency_keys.clear()
-            _recent_idempotency_keys[clean_idem] = (record.id, time.monotonic())
+            _recent_idempotency_keys[clean_idem] = (record.id, fingerprint, time.monotonic())
 
     event_out = safe_event_from_record(record)
     target_ip = str(scrubbed_details.get("source_ip") or scrubbed_details.get("target_host") or "internal_lab")

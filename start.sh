@@ -77,6 +77,24 @@ fi
 stop_tracked
 export PYTHONPATH="$ROOT_DIR/api:$ROOT_DIR"
 
+# Export auth/scan settings from .env into child service environments safely (without executing arbitrary shell)
+if [[ -f "$ROOT_DIR/.env" ]]; then
+  while IFS='=' read -r k v; do
+    case "$k" in
+      PROHORI_API_KEY|DEMO_MODE|ENABLE_LAN_SCAN|PROHORI_DATA_DIR|API_RATE_LIMIT_MAX_REQUESTS|API_RATE_LIMIT_WINDOW_SECONDS)
+        clean_v="${v%$'\r'}"
+        clean_v="${clean_v#\"}"
+        clean_v="${clean_v%\"}"
+        clean_v="${clean_v#\'}"
+        clean_v="${clean_v%\'}"
+        if [[ -n "$clean_v" && "$clean_v" != "CHANGE_ME_GENERATE_RANDOM_KEY" ]]; then
+          export "$k=$clean_v"
+        fi
+        ;;
+    esac
+  done < "$ROOT_DIR/.env"
+fi
+
 "$ROOT_DIR/.venv/bin/python" -m uvicorn app.main:app --host "$BIND_HOST" --port 8000 > /tmp/prohori_api.log 2>&1 &
 echo $! >> "$PID_FILE"
 EVENT_API_URL="http://127.0.0.1:8000" "$ROOT_DIR/.venv/bin/python" -m uvicorn sensors.deception.main:app --host "$BIND_HOST" --port 8081 > /tmp/prohori_deception.log 2>&1 &

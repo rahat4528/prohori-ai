@@ -4,7 +4,9 @@ Supports PostgreSQL in production and automatic SQLite fallback in local dev/tes
 """
 
 import logging
+import os
 from collections.abc import AsyncGenerator
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import event, text
@@ -101,9 +103,13 @@ async def init_db() -> None:
     except Exception as e:
         err_msg = str(e).lower()
         if "connection" in err_msg or "refused" in err_msg or "connect" in err_msg:
+            data_dir = Path(os.getenv("PROHORI_DATA_DIR", "data"))
+            data_dir.mkdir(parents=True, exist_ok=True)
+            fallback_db_path = (data_dir / "prohori.db").as_posix()
+            fallback_url = f"sqlite+aiosqlite:///{fallback_db_path}"
             safe_url = redact_database_url(settings.DATABASE_URL)
-            logger.warning(f"PostgreSQL unreachable at {safe_url}. Falling back gracefully to local SQLite: sqlite+aiosqlite:///prohori.db")
-            engine = _build_engine("sqlite+aiosqlite:///prohori.db")
+            logger.warning(f"PostgreSQL unreachable at {safe_url}. Falling back gracefully to local SQLite: {fallback_url}")
+            engine = _build_engine(fallback_url)
             AsyncSessionLocal = async_sessionmaker(
                 bind=engine,
                 class_=AsyncSession,
@@ -113,7 +119,7 @@ async def init_db() -> None:
             async with engine.begin() as conn:
                 await conn.run_sync(Base.metadata.create_all)
                 await _ensure_schema_columns(conn)
-            logger.info("SQLite database initialized successfully at prohori.db.")
+            logger.info(f"SQLite database initialized successfully at {fallback_db_path}.")
         else:
             logger.error(f"Error initializing database: {e}")
             raise e

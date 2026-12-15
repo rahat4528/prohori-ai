@@ -16,6 +16,7 @@ import os
 import secrets
 import tempfile
 from collections import deque
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -32,10 +33,37 @@ from .tracker import InteractionTracker
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] [DECEPTION] %(message)s")
 logger = logging.getLogger("prohori.deception")
 
+_SPOOL_FLUSH_SECONDS = max(0.5, float(os.getenv("PROHORI_SPOOL_FLUSH_SECONDS", "5.0")))
+
+
+async def _background_spool_flusher() -> None:
+    while True:
+        await asyncio.sleep(_SPOOL_FLUSH_SECONDS)
+        if _FAILED_EVENT_QUEUE or _QUEUE_FILE_PATH.exists():
+            try:
+                await emit_security_event(None)
+            except Exception as exc:
+                logger.debug(f"Background deception spool flush deferred: {exc}")
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    flush_task = asyncio.create_task(_background_spool_flusher())
+    try:
+        yield
+    finally:
+        flush_task.cancel()
+        try:
+            await flush_task
+        except asyncio.CancelledError:
+            pass
+
+
 app = FastAPI(
     title="Prohori Deception Sensor (Simulated Decoy)",
     description="Simulated decoy surface for authorized defensive telemetry",
-    version="0.1.0"
+    version="0.1.0",
+    lifespan=_lifespan,
 )
 
 tracker = InteractionTracker(
@@ -167,7 +195,7 @@ def _build_event_api_url() -> str:
     return f"{raw}/events"
 
 
-async def emit_security_event(event_payload: dict):
+async def emit_security_event(event_payload: dict | None):
     """Forward detected interaction to the Event API with retry/backoff and bounded queue buffering."""
     url = _build_event_api_url()
     headers = {"Content-Type": "application/json"}
@@ -180,11 +208,10 @@ async def emit_security_event(event_payload: dict):
         _load_spool_into_queue()
     while _FAILED_EVENT_QUEUE:
         pending.append(_FAILED_EVENT_QUEUE.popleft())
-    pending.append(event_payload)
-    pending_queue_only = False
-
-    if not pending_queue_only and event_payload is not None:
-        pass
+    if event_payload is not None:
+        pending.append(event_payload)
+    if not pending:
+        return
     for idx, payload in enumerate(pending):
         delivered = False
         last_err: str | None = None
@@ -192,7 +219,7 @@ async def emit_security_event(event_payload: dict):
             if delay > 0:
                 await asyncio.sleep(delay)
             try:
-                async with httpx.AsyncClient(timeout=3.0) as client:
+                async with httpx.AsyncClient(timeout=3.0, trust_env=False) as client:
                     resp = await client.post(url, json=payload, headers=headers)
                     if resp.status_code in (200, 201):
                         logger.info(f"Emitted event to API: {payload.get('type')} ({payload.get('severity')})")

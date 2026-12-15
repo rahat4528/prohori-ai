@@ -50,7 +50,15 @@ async def _lifespan(_app: FastAPI):
         raise RuntimeError(
             "SECURITY FAILURE (Discovery Sensor): PROHORI_API_KEY must be set unless DEMO_MODE=true."
         )
-    yield
+    flush_task = asyncio.create_task(_background_discovery_flusher())
+    try:
+        yield
+    finally:
+        flush_task.cancel()
+        try:
+            await flush_task
+        except asyncio.CancelledError:
+            pass
     pending = list(_background_tasks)
     for task in pending:
         task.cancel()
@@ -124,6 +132,29 @@ async def _post_discovery_payload(client: httpx.AsyncClient, url: str, payload: 
     return False
 
 
+_SPOOL_FLUSH_SECONDS = max(0.5, float(os.getenv("PROHORI_SPOOL_FLUSH_SECONDS", "5.0")))
+
+
+async def _background_discovery_flusher() -> None:
+    while True:
+        await asyncio.sleep(_SPOOL_FLUSH_SECONDS)
+        if _FAILED_DISCOVERY_QUEUE:
+            url = f"{EVENT_API_URL.rstrip('/')}/events"
+            headers = {"Content-Type": "application/json"}
+            api_key = (os.getenv("PROHORI_API_KEY") or "").strip()
+            if api_key:
+                headers["X-API-Key"] = api_key
+            batch: list[dict[str, Any]] = []
+            while _FAILED_DISCOVERY_QUEUE:
+                batch.append(_FAILED_DISCOVERY_QUEUE.popleft())
+            async with httpx.AsyncClient(timeout=4.0, trust_env=False) as client:
+                for idx, payload in enumerate(batch):
+                    if not await _post_discovery_payload(client, url, payload, headers):
+                        for rem in batch[idx:]:
+                            _FAILED_DISCOVERY_QUEUE.append(rem)
+                        break
+
+
 async def emit_discovery_events(scan_results: dict):
     """Emit open_port and cve_match events to Event API with retry and queue tracking."""
     target = scan_results["target"]
@@ -171,7 +202,7 @@ async def emit_discovery_events(scan_results: dict):
                 },
             })
 
-    async with httpx.AsyncClient(timeout=4.0) as client:
+    async with httpx.AsyncClient(timeout=4.0, trust_env=False) as client:
         for idx, payload in enumerate(pending_payloads):
             ok = await _post_discovery_payload(client, url, payload, headers)
             if not ok:

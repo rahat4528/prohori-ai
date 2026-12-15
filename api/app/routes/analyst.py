@@ -80,9 +80,9 @@ def safe_event_from_record(rec: EventRecord) -> Event:
     )
 
 _ask_limiter = SlidingWindowRateLimiter(
-    window_seconds=30,
+    window_seconds=60,
     max_requests=15,
-    temp_block_seconds=30,
+    temp_block_seconds=60,
     extended_block_seconds=120,
 )
 

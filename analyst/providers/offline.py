@@ -99,7 +99,25 @@ class DeterministicOfflineProvider(LLMProvider):
         is_exploit = (
             any(k in event_type or k in telemetry_text for k in ["jndi", "log4j", "remote_code", "command_injection", "cve-2021-44228"])
             or bool(re.search(r"\brce\b", event_type + " " + telemetry_text))
-            or (reported_sev == "critical" and "login" not in event_type and "recon" not in event_type)
+            or (
+                reported_sev == "critical"
+                and not any(
+                    k in event_type
+                    for k in (
+                        "login",
+                        "recon",
+                        "brute_force",
+                        "credential",
+                        "password",
+                        "dos",
+                        "ddos",
+                        "flood",
+                        "ratelimit",
+                        "rate_limit",
+                        "blocked_request",
+                    )
+                )
+            )
         )
         matched_rule = True
         if is_exploit:
@@ -193,7 +211,10 @@ class DeterministicOfflineProvider(LLMProvider):
                 recommendation = "Log authentication event and maintain passive monitoring."
 
         # 4. Denial of Service / Rate Limiting
-        elif any(k in event_type for k in ["blocked_request", "ratelimit", "rate_limit", "service_exhaustion"]):
+        elif any(
+            k in event_type
+            for k in ["blocked_request", "ratelimit", "rate_limit", "service_exhaustion", "dos_attack", "ddos", "http_flood", "syn_flood", "flood"]
+        ):
             technique_name = "Endpoint Denial of Service: Service Exhaustion Flood"
             mitre_id = "T1499.002"
             cwe_id = "CWE-400"
@@ -265,8 +286,18 @@ class DeterministicOfflineProvider(LLMProvider):
                 )
                 recommendation = "Maintain zero-exposure perimeter and disable detailed server response headers."
 
-        # 6. Service Identification & Operational Telemetry
-        elif any(k in event_type for k in ["service_identified", "heartbeat", "info"]) or reported_sev == "info":
+        # 6. Operational Heartbeat / Info Telemetry (non-attack, no ATT&CK mapping)
+        elif any(k in event_type for k in ["heartbeat", "keepalive", "healthcheck"]) or (
+            reported_sev == "info" and "service_identified" not in event_type
+        ):
+            severity = "info"
+            mitre_id = ""
+            en_narrative = "Routine operational telemetry received. No malicious indicator or ATT&CK technique observed."
+            bn_narrative = "স্বাভাবিক অপারেশনাল টেলিমেট্রি পাওয়া গেছে। কোনো ক্ষতিকর আচরণ বা ATT&CK কৌশল শনাক্ত হয়নি।"
+            recommendation = "Continue passive perimeter monitoring."
+
+        # 7. Service Identification Telemetry
+        elif "service_identified" in event_type:
             severity = "info"
             technique_name = "Network Service Discovery"
             mitre_id = "T1046"
@@ -291,10 +322,11 @@ class DeterministicOfflineProvider(LLMProvider):
             recommendation = "Continue passive perimeter monitoring."
 
         if is_json_request:
-            raw_citations = [mitre_id]
-            if cve_id:
-                raw_citations.append(cve_id)
-            grounded_citations = kb_retriever.filter_grounded_citations(raw_citations, fallback="T1110.001")
+            if not mitre_id and not cve_id:
+                grounded_citations: list[str] = []
+            else:
+                raw_citations = [c for c in (mitre_id, cve_id) if c]
+                grounded_citations = kb_retriever.filter_grounded_citations(raw_citations, fallback="T1110.001")
             confidence = _compute_offline_confidence(
                 matched_rule=matched_rule,
                 telemetry_text=telemetry_text,
@@ -310,9 +342,9 @@ class DeterministicOfflineProvider(LLMProvider):
                 "narrative_en": en_narrative,
                 "narrative_bn": bn_narrative,
                 "citations": grounded_citations,
-                "mitre_technique": grounded_citations[0] if grounded_citations else "T1110.001",
+                "mitre_technique": grounded_citations[0] if grounded_citations else None,
                 "recommended_action": recommendation,
-                "requires_human_approval": True
+                "requires_human_approval": severity != "info",
             }
             return json.dumps(response_dict, ensure_ascii=False)
 

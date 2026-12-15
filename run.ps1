@@ -124,21 +124,40 @@ Stop-TrackedProcesses
 $bindHost = if ($Lan) { "0.0.0.0" } else { "127.0.0.1" }
 $reloadFlag = if ($Reload) { "--reload" } else { "" }
 
-# Propagate local .env key/urls cleanly to child processes if set
+# Propagate local .env auth/scan settings cleanly to all spawned child processes
 $envLines = Get-Content $envPath -ErrorAction SilentlyContinue
 $configuredApiKey = ""
+$configuredDemoMode = ""
+$configuredLanScan = ""
 foreach ($line in $envLines) {
-    if ($line -match '^PROHORI_API_KEY=(.+)$') {
-        $configuredApiKey = $Matches[1].Trim()
+    if ($line -match '^PROHORI_API_KEY=(.*)$') {
+        $configuredApiKey = $Matches[1].Trim().Trim('"').Trim("'")
+    } elseif ($line -match '^DEMO_MODE=(.*)$') {
+        $configuredDemoMode = $Matches[1].Trim().Trim('"').Trim("'")
+    } elseif ($line -match '^ENABLE_LAN_SCAN=(.*)$') {
+        $configuredLanScan = $Matches[1].Trim().Trim('"').Trim("'")
     }
+}
+$escKey = $configuredApiKey.Replace("'", "''")
+$escDemo = $configuredDemoMode.Replace("'", "''")
+$escLan = $configuredLanScan.Replace("'", "''")
+$sharedEnvExports = "`$env:PYTHONPATH='$scriptDir\api;$scriptDir'; "
+if ($configuredApiKey -and ($configuredApiKey -ne "CHANGE_ME_GENERATE_RANDOM_KEY")) {
+    $sharedEnvExports += "`$env:PROHORI_API_KEY='$escKey'; "
+}
+if ($configuredDemoMode) {
+    $sharedEnvExports += "`$env:DEMO_MODE='$escDemo'; "
+}
+if ($configuredLanScan) {
+    $sharedEnvExports += "`$env:ENABLE_LAN_SCAN='$escLan'; "
 }
 
 $spawned = @()
 $services = @(
-    @{ name = "Event API"; cmd = "Set-Location '$scriptDir'; `$env:PYTHONPATH='$scriptDir\api;$scriptDir'; & '$venvPython' -m uvicorn app.main:app --host $bindHost --port 8000 $reloadFlag" },
-    @{ name = "Deception Honeypot"; cmd = "Set-Location '$scriptDir'; `$env:PYTHONPATH='$scriptDir\api;$scriptDir'; `$env:EVENT_API_URL='http://127.0.0.1:8000'; & '$venvPython' -m uvicorn sensors.deception.main:app --host $bindHost --port 8081 $reloadFlag" },
-    @{ name = "API Abuse Guard"; cmd = "Set-Location '$scriptDir'; `$env:PYTHONPATH='$scriptDir\api;$scriptDir'; `$env:UPSTREAM_URL='http://127.0.0.1:8000'; `$env:EVENT_API_URL='http://127.0.0.1:8000'; & '$venvPython' -m uvicorn sensors.ratelimiter.main:app --host $bindHost --port 8082 $reloadFlag" },
-    @{ name = "Discovery Sensor"; cmd = "Set-Location '$scriptDir'; `$env:PYTHONPATH='$scriptDir\api;$scriptDir'; `$env:EVENT_API_URL='http://127.0.0.1:8000'; & '$venvPython' -m uvicorn sensors.discovery.main:app --host $bindHost --port 8083 $reloadFlag" },
+    @{ name = "Event API"; cmd = "Set-Location '$scriptDir'; $sharedEnvExports & '$venvPython' -m uvicorn app.main:app --host $bindHost --port 8000 $reloadFlag" },
+    @{ name = "Deception Honeypot"; cmd = "Set-Location '$scriptDir'; $sharedEnvExports `$env:EVENT_API_URL='http://127.0.0.1:8000'; & '$venvPython' -m uvicorn sensors.deception.main:app --host $bindHost --port 8081 $reloadFlag" },
+    @{ name = "API Abuse Guard"; cmd = "Set-Location '$scriptDir'; $sharedEnvExports `$env:UPSTREAM_URL='http://127.0.0.1:8000'; `$env:EVENT_API_URL='http://127.0.0.1:8000'; & '$venvPython' -m uvicorn sensors.ratelimiter.main:app --host $bindHost --port 8082 $reloadFlag" },
+    @{ name = "Discovery Sensor"; cmd = "Set-Location '$scriptDir'; $sharedEnvExports `$env:EVENT_API_URL='http://127.0.0.1:8000'; & '$venvPython' -m uvicorn sensors.discovery.main:app --host $bindHost --port 8083 $reloadFlag" },
     @{ name = "Web Console"; cmd = "Set-Location '$scriptDir'; `$env:VITE_HOST='$bindHost'; npm --prefix web run dev" }
 )
 

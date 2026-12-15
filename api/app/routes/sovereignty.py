@@ -135,6 +135,18 @@ async def approve_countermeasure(
     caller_ip = extract_client_ip(request, default_host="127.0.0.1")
     raw_target = payload.target.strip()
     validated_ip = _parse_ip_target(raw_target)
+    ip_required_actions = {
+        "FIREWALL_BLOCK_IP",
+        "PERIMETER_FIREWALL_DROP",
+        "RATE_LIMIT_DENY",
+        "THROTTLE_RATE_LIMIT",
+        "DROP",
+    }
+    if payload.action_type in ip_required_actions and validated_ip is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Invalid IP address target '{raw_target}' for action '{payload.action_type}'.",
+        )
     target = validated_ip or raw_target
 
     if (

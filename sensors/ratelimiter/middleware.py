@@ -31,6 +31,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         event_callback: Callable[[dict], Any] | None = None,
         exempt_paths: list[str] | None = None,
         emit_status: dict[str, Any] | None = None,
+        exempt_predicate: Callable[[Request], bool] | None = None,
     ):
         super().__init__(app)
         self.limiter = limiter or SlidingWindowRateLimiter()
@@ -38,6 +39,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         self.event_callback = event_callback
         self.exempt_paths = exempt_paths or ["/healthz", "/docs", "/openapi.json", "/stream"]
         self.exempt_paths_set = {p.rstrip("/") or "/" for p in self.exempt_paths}
+        self.exempt_predicate = exempt_predicate
         self._bg_tasks: set[asyncio.Task[Any]] = set()
         self.emit_status: dict[str, Any] = (
             emit_status
@@ -88,7 +90,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if api_key:
             headers["X-API-Key"] = api_key
         try:
-            async with httpx.AsyncClient(timeout=2.0) as client:
+            async with httpx.AsyncClient(timeout=2.0, trust_env=False) as client:
                 resp = await client.post(
                     f"{self.event_api_url}/events",
                     json=event_payload,
@@ -117,6 +119,14 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         # Exact-path exemption matching (prevents '/healthz-anything' prefix bypass)
         if normalized_path in self.exempt_paths_set:
             return await call_next(request)
+
+        # Authenticated operator exemption (never locks out verified operator sessions)
+        if self.exempt_predicate is not None:
+            try:
+                if self.exempt_predicate(request):
+                    return await call_next(request)
+            except Exception as pred_err:
+                logger.debug(f"RateLimitMiddleware exempt_predicate check failed: {pred_err}")
 
         client_ip = self.get_client_ip(request)
         decision = self.limiter.evaluate(client_ip, path)

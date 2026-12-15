@@ -46,7 +46,7 @@ export const AnalystResponseView: React.FC<AnalystResponseViewProps> = ({
     if (p.includes("client-side") || p.includes("sovereign")) {
       return {
         name: isBn ? "ক্লায়েন্ট সাইড সার্বভৌম র‍্যাগ" : "Deterministic Client RAG",
-        mode: isBn ? "সার্বভৌম (Air-Gapped)" : "Sovereign Air-Gapped",
+        mode: isBn ? "১০০% এয়ার-গ্যাপড (ডিফল্ট সার্বভৌম মোড)" : "100% air-gapped in Sovereign Mode (default)",
         status: isBn ? "অনলাইন (১০০% লোকাল)" : "Online (100% On-Prem)",
         isLocal: true
       };

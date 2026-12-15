@@ -236,7 +236,7 @@ export const Header: React.FC<HeaderProps> = ({
           }}
           title={
             isOffline
-              ? "Sovereign Air-Gapped Intelligence: Grounded in local STIX 2.1 threat database with 100% on-premises execution and zero cloud egress"
+              ? "100% air-gapped in Sovereign Mode (default): Grounded in local STIX 2.1 threat database with zero cloud egress unless switched to Cloud Mode"
               : `Active Neural LLM: ${activeProvider}`
           }
         >

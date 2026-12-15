@@ -206,7 +206,7 @@ export const SelectedAlertPanel: React.FC<SelectedAlertPanelProps> = ({
     setApprovalError(null);
 
     const actionId = `act_${event.id}_containment`;
-    const actionType = "PERIMETER_FIREWALL_BLOCK";
+    const actionType = "PERIMETER_FIREWALL_DROP";
 
     try {
       const result = await onApproveDefense(actionId, targetResource, actionType);

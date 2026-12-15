@@ -1,18 +1,31 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { Suspense, lazy, useState, useEffect, useRef, useCallback } from "react";
 import { Header } from "./components/Header";
 import { AlertList } from "./components/AlertList";
 import { SelectedAlertPanel, type AuditConfirmation } from "./components/SelectedAlertPanel";
-import { AuditLogDrawer } from "./components/AuditLogDrawer";
-import { HandoverReportModal } from "./components/HandoverReportModal";
-import { PitchDeckModal } from "./components/PitchDeckModal";
-import { ShortcutsModal } from "./components/ShortcutsModal";
-import { EventDetailDrawer } from "./components/EventDetailDrawer";
-import { ConnectedDevicesModal } from "./components/ConnectedDevicesModal";
 import { NotFoundPage } from "./components/NotFoundPage";
 import { AuthDialog } from "./components/AuthDialog";
 import type { SecurityEvent, Incident, ConnectedDevice } from "./types";
 import { getDeviceId, getDeviceName } from "./utils/deviceInfo";
 import { Shield, Lock, Cpu, BookOpen, ShieldAlert, Sparkles, AlertTriangle } from "lucide-react";
+
+const AuditLogDrawer = lazy(() =>
+  import("./components/AuditLogDrawer").then((m) => ({ default: m.AuditLogDrawer }))
+);
+const HandoverReportModal = lazy(() =>
+  import("./components/HandoverReportModal").then((m) => ({ default: m.HandoverReportModal }))
+);
+const PitchDeckModal = lazy(() =>
+  import("./components/PitchDeckModal").then((m) => ({ default: m.PitchDeckModal }))
+);
+const ShortcutsModal = lazy(() =>
+  import("./components/ShortcutsModal").then((m) => ({ default: m.ShortcutsModal }))
+);
+const ConnectedDevicesModal = lazy(() =>
+  import("./components/ConnectedDevicesModal").then((m) => ({ default: m.ConnectedDevicesModal }))
+);
+const EventDetailDrawer = lazy(() =>
+  import("./components/EventDetailDrawer").then((m) => ({ default: m.EventDetailDrawer }))
+);
 
 const isHttps = typeof window !== "undefined" && window.location.protocol === "https:";
 const defaultHost = typeof window !== "undefined" && window.location.hostname ? window.location.hostname : "localhost";
@@ -1085,55 +1098,77 @@ export const App: React.FC = () => {
       </footer>
 
       {/* 5. Modals & Drawers */}
-      <AuditLogDrawer
-        isOpen={isAuditOpen}
-        onClose={() => setIsAuditOpen(false)}
-        apiBase={API_BASE}
-        globalLanguage={globalLanguage}
-      />
+      <Suspense fallback={null}>
+        {isAuditOpen && (
+          <AuditLogDrawer
+            isOpen={isAuditOpen}
+            onClose={() => setIsAuditOpen(false)}
+            apiBase={API_BASE}
+            globalLanguage={globalLanguage}
+          />
+        )}
 
-      <HandoverReportModal
-        isOpen={isHandoverOpen}
-        onClose={() => setIsHandoverOpen(false)}
-        apiBase={API_BASE}
-        globalLanguage={globalLanguage}
-        isStaticCloudHost={isStaticCloudHost}
-      />
+        {isHandoverOpen && (
+          <HandoverReportModal
+            isOpen={isHandoverOpen}
+            onClose={() => setIsHandoverOpen(false)}
+            apiBase={API_BASE}
+            globalLanguage={globalLanguage}
+            isStaticCloudHost={isStaticCloudHost}
+          />
+        )}
 
-      <PitchDeckModal
-        isOpen={isPitchDeckOpen}
-        onClose={() => setIsPitchDeckOpen(false)}
-        globalLanguage={globalLanguage}
-      />
+        {isPitchDeckOpen && (
+          <PitchDeckModal
+            isOpen={isPitchDeckOpen}
+            onClose={() => setIsPitchDeckOpen(false)}
+            globalLanguage={globalLanguage}
+          />
+        )}
 
-      <ShortcutsModal
-        isOpen={isShortcutsOpen}
-        onClose={() => setIsShortcutsOpen(false)}
-        globalLanguage={globalLanguage}
-      />
+        {isShortcutsOpen && (
+          <ShortcutsModal
+            isOpen={isShortcutsOpen}
+            onClose={() => setIsShortcutsOpen(false)}
+            globalLanguage={globalLanguage}
+          />
+        )}
 
-      <ConnectedDevicesModal
-        isOpen={isDevicesModalOpen}
-        onClose={() => setIsDevicesModalOpen(false)}
-        devices={connectedDevices}
-        currentDeviceId={currentDeviceId}
-        globalLanguage={globalLanguage}
-        localIp={localIp}
-        defaultGateway={defaultGateway ?? undefined}
-        subnet={subnet}
-        onRefresh={() => {
-          fetch(`${API_BASE}/devices`, { credentials: "include" })
-            .then((r) => (r.ok ? r.json() : null))
-            .then((d) => {
-              if (d?.devices) setConnectedDevices(d.devices);
-              if (d?.local_ip) setLocalIp(d.local_ip);
-              if (d?.default_gateway !== undefined) setDefaultGateway(d.default_gateway);
-              if (d?.subnet) setSubnet(d.subnet);
-            })
-            .catch(() => {});
-        }}
-        onTriggerLanScan={handleTriggerLanScan}
-      />
+        {isDevicesModalOpen && (
+          <ConnectedDevicesModal
+            isOpen={isDevicesModalOpen}
+            onClose={() => setIsDevicesModalOpen(false)}
+            devices={connectedDevices}
+            currentDeviceId={currentDeviceId}
+            globalLanguage={globalLanguage}
+            localIp={localIp}
+            defaultGateway={defaultGateway ?? undefined}
+            subnet={subnet}
+            onRefresh={() => {
+              fetch(`${API_BASE}/devices`, { credentials: "include" })
+                .then((r) => (r.ok ? r.json() : null))
+                .then((d) => {
+                  if (d?.devices) setConnectedDevices(d.devices);
+                  if (d?.local_ip) setLocalIp(d.local_ip);
+                  if (d?.default_gateway !== undefined) setDefaultGateway(d.default_gateway);
+                  if (d?.subnet) setSubnet(d.subnet);
+                })
+                .catch(() => {});
+            }}
+            onTriggerLanScan={handleTriggerLanScan}
+          />
+        )}
+
+        {isRawDrawerOpen && (
+          <EventDetailDrawer
+            event={selectedEvent}
+            onClose={() => setIsRawDrawerOpen(false)}
+            onRetriage={handleRetriage}
+            globalLanguage={globalLanguage}
+            apiBase={API_BASE}
+          />
+        )}
+      </Suspense>
 
       <AuthDialog
         isOpen={isAuthDialogOpen}
@@ -1146,16 +1181,6 @@ export const App: React.FC = () => {
         apiBase={API_BASE}
         globalLanguage={globalLanguage}
       />
-
-      {isRawDrawerOpen && (
-        <EventDetailDrawer
-          event={selectedEvent}
-          onClose={() => setIsRawDrawerOpen(false)}
-          onRetriage={handleRetriage}
-          globalLanguage={globalLanguage}
-          apiBase={API_BASE}
-        />
-      )}
     </div>
   );
 };

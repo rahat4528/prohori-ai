@@ -169,4 +169,122 @@ describe("Prohori AI Console Smoke Tests", () => {
       expect(writeText).toHaveBeenCalledWith("প্রহরী এআই — শিফট হ্যান্ডওভার");
     });
   });
+
+  it("handles Operator Sign-In rejection (401) and valid login (200)", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/auth/session")) {
+        return new Response(
+          JSON.stringify({ authenticated: false, auth_required: true, demo_mode: false }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.includes("/auth/login")) {
+        const body = init?.body ? JSON.parse(String(init.body)) : {};
+        if (body.api_key === "valid-secret") {
+          return new Response(JSON.stringify({ status: "ok", principal: "operator" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({ detail: "Invalid API key" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("/devices")) {
+        return new Response(JSON.stringify({ devices: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.includes("/sovereignty/status")) {
+        return new Response(
+          JSON.stringify({ sovereignty_mode: "BANGLADESH_ON_PREM_ONLY", active_llm_backend: "deterministic-offline-rag" }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(JSON.stringify([]), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+
+    render(<App />);
+    const input = await screen.findByLabelText(/Operator API Key/i);
+    fireEvent.change(input, { target: { value: "wrong-key" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Sign In$/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Invalid API key/i)).toBeInTheDocument();
+    });
+
+    fireEvent.change(input, { target: { value: "valid-secret" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Sign In$/i }));
+    await waitFor(() => {
+      expect(screen.queryByText(/SIGN-IN REQUIRED/i)).not.toBeInTheDocument();
+    });
+  });
+
+  it("shows honest failure and never fabricates APPROVED when /audit/approve fails", async () => {
+    const sampleEvent = {
+      id: "ev-approve-fail-1",
+      ts: "2026-12-15T08:00:00Z",
+      source: "honeypot",
+      severity: "critical",
+      type: "jndi_injection",
+      details: { source_ip: "198.51.100.23", target_path: "/login" },
+      analyst: {
+        narrative_en: "Simulated JNDI injection test alert.",
+        narrative_bn: "সিমুলেটেড পরীক্ষা।",
+        confidence: 0.88,
+        severity: "critical",
+        mitre_technique: "T1190",
+        citations: ["T1190"],
+        recommended_action: "Block IP at firewall.",
+        requires_human_approval: true,
+        provider: "deterministic-offline-rag",
+      },
+    };
+
+    let sentActionType: string | undefined;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/auth/session")) {
+        return new Response(
+          JSON.stringify({ authenticated: true, auth_required: true, demo_mode: false }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.includes("/events")) {
+        return new Response(JSON.stringify({ events: [sampleEvent] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("/audit/approve")) {
+        const parsed = init?.body ? JSON.parse(String(init.body)) : {};
+        sentActionType = parsed.action_type;
+        return new Response(JSON.stringify({ detail: "Approval service error" }), {
+          status: 500,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.includes("/devices")) {
+        return new Response(JSON.stringify({ devices: [] }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
+      if (url.includes("/sovereignty/status")) {
+        return new Response(
+          JSON.stringify({ sovereignty_mode: "BANGLADESH_ON_PREM_ONLY", active_llm_backend: "deterministic-offline-rag" }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(JSON.stringify([]), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+
+    render(<App />);
+    const approveBtn = await screen.findByRole("button", { name: /Approve Defense: Block This Attacker/i });
+    fireEvent.click(approveBtn);
+    const confirmBtn = await screen.findByRole("button", { name: /Yes, Block Attacker/i });
+    fireEvent.click(confirmBtn);
+
+    await waitFor(() => {
+      expect(sentActionType).toBe("PERIMETER_FIREWALL_DROP");
+      expect(screen.getByText(/Approval service error/i)).toBeInTheDocument();
+      expect(screen.queryByText(/ACTIVE_DENYLIST_UPDATED/i)).not.toBeInTheDocument();
+    });
+  });
 });

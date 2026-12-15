@@ -70,7 +70,7 @@ Modern organizations face relentless cyberattacks, but conventional defense solu
   ┌─────────────────────────────────┐       ┌─────────────────────────────────┐
   │  THE ENTERPRISE REALITY ($$$)   │  vs   │  THE PROHORI AI REALITY (FREE)  │
   ├─────────────────────────────────┤       ├─────────────────────────────────┤
-  │ • Splunk/Sentinel: $50k-$250k/yr│       │ • 100% Free & Open Source       │
+  │ • Typical Commercial SIEM: high annual fees│       │ • 100% Free & Open Source       │
   │ • Requires dedicated 24/7 team  │       │ • Autonomous AI Analyst built-in│
   │ • Mandatory US/EU cloud upload  │       │ • 100% On-Premises Air-Gapped   │
   │ • Cryptic English-only alerts   │       │ • Bilingual English & বাংলা     │
@@ -476,7 +476,7 @@ Choose the launch method that fits your workflow:
      .\.venv\Scripts\python.exe scripts/verify_live_ui.py
      ```
 - **Expected Output**:
-  - Pytest: `63 passed in 14.56s`
+  - Pytest: `100+ passed` (+ Vitest `3 passed`)
   - Ruff & Mypy: `All checks passed!` / `Success: no issues found`
   - Palette Linter: `[PASS] 100% Palette Compliance! Zero unauthorized colors detected.`
   - Oxlint: `Found 0 warnings and 0 errors.`
@@ -589,6 +589,12 @@ In addition to local on-premises execution, Prohori AI is deployed across high-a
 
 For complete cloud configuration details, environment variables, and Docker parameters, see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 
+### Threat Model & Operational Limits
+- **Protected boundaries**: Fail-closed `X-API-Key` / signed `HttpOnly` session cookies on all telemetry and control routes (`/` and `/healthz` public); constant-time comparisons; loopback-only default scanner allowlist; non-plaintext honeypot password metadata; SHA-256 hash-chained audit trail (`GET /audit/verify`); mandatory secret redaction prior to storage and LLM calls; strict timestamp skew (`±300s`, requiring NTP-synced sensor hosts) and `extra=forbid` payload validation.
+- **What this does not protect against**: Compromise of the host OS running the API, leaked `PROHORI_API_KEY` (rotate immediately and restart to invalidate ephemeral session secrets), or multi-node distributed deployments (rate limiter, honeypot trackers, and dedup caches are currently per-process in-memory; retention pruning runs periodically inside the background loop).
+- **Operator identity note**: `X-Operator-Id` is an advisory label only; audit actor attribution binds to the authenticated principal.
+- **Data residency**: Zero cloud egress applies in default Sovereign Mode; optional Gemini/Groq paths only activate when explicitly switched out of Sovereign Mode.
+
 ---
 
 ## 8. Testing, Verification & Code Quality
@@ -596,7 +602,7 @@ For complete cloud configuration details, environment variables, and Docker para
 Prohori AI includes an expanded, verified test and benchmark suite covering security, concurrency, sensors, AI grounding, and frontend quality (`docs/JUDGE_REVIEW.md` documents the full audit & results):
 
 ```bash
-# 1. Run all Pytest suites (63 passed):
+# 1. Run all Pytest suites (100+ passed):
 pytest -v
 
 # 2. Run static analysis, type-checking, and palette audit:

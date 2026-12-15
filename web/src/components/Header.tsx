@@ -13,6 +13,7 @@ import {
   Cpu,
   RotateCcw,
   Wifi,
+  FileText,
   Menu,
   X
 } from "lucide-react";
@@ -24,6 +25,7 @@ interface HeaderProps {
   onTriggerDemo: () => Promise<void> | void;
   onResetDemo?: () => void;
   onOpenAudit: () => void;
+  onOpenHandover?: () => void;
   onOpenPitchDeck: () => void;
   isLocalSovereignty: boolean;
   onToggleSovereignty: () => void;
@@ -46,6 +48,7 @@ export const Header: React.FC<HeaderProps> = ({
   onTriggerDemo,
   onResetDemo,
   onOpenAudit,
+  onOpenHandover,
   onOpenPitchDeck,
   isLocalSovereignty,
   onToggleSovereignty,
@@ -410,6 +413,28 @@ export const Header: React.FC<HeaderProps> = ({
                 </div>
               </button>
 
+              {/* Shift Handover Report */}
+              {onOpenHandover && (
+                <button
+                  onClick={() => {
+                    setIsMoreOpen(false);
+                    onOpenHandover();
+                  }}
+                  className="dropdown-item"
+                  role="menuitem"
+                >
+                  <FileText size={16} color="var(--coral)" />
+                  <div style={{ display: "flex", flexDirection: "column" }}>
+                    <span style={{ fontWeight: 700, color: "var(--cream)" }}>
+                      {isBn ? "শিফট হ্যান্ডওভার" : "Handover Report"}
+                    </span>
+                    <span style={{ fontSize: "11px", color: "var(--cream-alpha-75)" }}>
+                      {isBn ? "প্রিন্টযোগ্য EN/BN সারাংশ" : "Printable EN/BN shift summary"}
+                    </span>
+                  </div>
+                </button>
+              )}
+
               {/* Connected Devices */}
               {onOpenConnectedDevices && (
                 <button
@@ -645,6 +670,28 @@ export const Header: React.FC<HeaderProps> = ({
               </span>
             </div>
           </button>
+
+          {/* Shift Handover Report (Mobile) */}
+          {onOpenHandover && (
+            <button
+              onClick={() => {
+                setIsMobileMenuOpen(false);
+                onOpenHandover();
+              }}
+              className="dropdown-item"
+              style={{ minHeight: "44px" }}
+            >
+              <FileText size={18} color="var(--coral)" />
+              <div style={{ display: "flex", flexDirection: "column" }}>
+                <span style={{ fontWeight: 700, color: "var(--cream)" }}>
+                  {isBn ? "শিফট হ্যান্ডওভার" : "Handover Report"}
+                </span>
+                <span style={{ fontSize: "11px", color: "var(--cream-alpha-75)" }}>
+                  {isBn ? "প্রিন্টযোগ্য EN/BN সারাংশ" : "Printable EN/BN shift summary"}
+                </span>
+              </div>
+            </button>
+          )}
 
           {/* Pitch Deck (Mobile) */}
           <button

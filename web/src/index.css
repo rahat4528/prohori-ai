@@ -815,4 +815,25 @@ dialog::backdrop {
   backdrop-filter: blur(4px);
 }
 
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .handover-print-sheet,
+  .handover-print-sheet * {
+    visibility: visible;
+  }
+  .handover-print-sheet {
+    position: fixed;
+    inset: 0;
+    max-width: 100% !important;
+    max-height: none !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}
+
 

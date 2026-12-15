@@ -3,6 +3,7 @@ import { Header } from "./components/Header";
 import { AlertList } from "./components/AlertList";
 import { SelectedAlertPanel, type AuditConfirmation } from "./components/SelectedAlertPanel";
 import { AuditLogDrawer } from "./components/AuditLogDrawer";
+import { HandoverReportModal } from "./components/HandoverReportModal";
 import { PitchDeckModal } from "./components/PitchDeckModal";
 import { ShortcutsModal } from "./components/ShortcutsModal";
 import { EventDetailDrawer } from "./components/EventDetailDrawer";
@@ -193,6 +194,7 @@ export const App: React.FC = () => {
   });
   const [approvedMap, setApprovedMap] = useState<Record<string, AuditConfirmation>>({});
   const [isAuditOpen, setIsAuditOpen] = useState<boolean>(false);
+  const [isHandoverOpen, setIsHandoverOpen] = useState<boolean>(false);
   const [isPitchDeckOpen, setIsPitchDeckOpen] = useState<boolean>(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState<boolean>(false);
   const [isRawDrawerOpen, setIsRawDrawerOpen] = useState<boolean>(false);
@@ -791,6 +793,7 @@ export const App: React.FC = () => {
         onTriggerDemo={handleTriggerDemo}
         onResetDemo={handleResetDemo}
         onOpenAudit={() => setIsAuditOpen(true)}
+        onOpenHandover={() => setIsHandoverOpen(true)}
         onOpenPitchDeck={() => setIsPitchDeckOpen(true)}
         isLocalSovereignty={isLocalSovereignty}
         onToggleSovereignty={handleToggleSovereignty}
@@ -1087,6 +1090,14 @@ export const App: React.FC = () => {
         onClose={() => setIsAuditOpen(false)}
         apiBase={API_BASE}
         globalLanguage={globalLanguage}
+      />
+
+      <HandoverReportModal
+        isOpen={isHandoverOpen}
+        onClose={() => setIsHandoverOpen(false)}
+        apiBase={API_BASE}
+        globalLanguage={globalLanguage}
+        isStaticCloudHost={isStaticCloudHost}
       />
 
       <PitchDeckModal

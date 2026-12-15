@@ -132,6 +132,8 @@ def _compute_event_fingerprint(source: str, event_type: str, details: dict[str, 
         "window_seconds",
         "deduplicated",
     }
+    if event_type == "blocked_request":
+        volatile_keys.update({"count", "retry_after", "window"})
     distinguishing = {
         k: v for k, v in details.items() if k not in volatile_keys
     }

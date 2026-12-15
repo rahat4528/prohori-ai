@@ -70,7 +70,7 @@ const DEMO_EVENT_SUITE: Array<{
     analyst: {
       narrative_en: "High-frequency credential stuffing detected targeting simulated administrative login surface. Adversary attempted 8 unauthorized password permutations within a 30-second window.",
       narrative_bn: "সিমুলেটেড প্রশাসনিক লগইন পৃষ্ঠ লক্ষ্য করে উচ্চ-ফ্রিকোয়েন্সি ক্রেডেনশিয়াল স্টাফিং শনাক্ত হয়েছে। আক্রমণকারী ৩০-সেকেন্ডের উইন্ডোর মধ্যে ৮টি অননুমোদিত পাসওয়ার্ড চেষ্টা করেছে।",
-      confidence: 0.94,
+      confidence: 0.86,
       severity: "high",
       mitre_technique: "T1110.001",
       citations: ["T1110.001", "CWE-307"],
@@ -822,8 +822,8 @@ export const App: React.FC = () => {
             marginBottom: "14px",
             padding: "10px 16px",
             borderRadius: "8px",
-            background: "var(--coral-alpha-15)",
-            border: "1.5px solid var(--coral)",
+            background: "var(--cream)",
+            border: "2px solid var(--coral)",
             color: "var(--navy)",
             display: "flex",
             alignItems: "center",
@@ -835,7 +835,7 @@ export const App: React.FC = () => {
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
-            <AlertTriangle size={16} color="var(--navy)" />
+            <AlertTriangle size={16} color="var(--coral)" />
             <span>
               {isStaticCloudHost
                 ? isBn
@@ -883,8 +883,8 @@ export const App: React.FC = () => {
             marginBottom: "12px",
             padding: "6px 14px",
             borderRadius: "6px",
-            background: "var(--navy-alpha-08)",
-            border: "1px solid var(--navy-alpha-20)",
+            background: "var(--cream)",
+            border: "1.5px solid var(--cream-alpha-30)",
             color: "var(--navy)",
             fontSize: "12px",
             fontWeight: 700
@@ -903,8 +903,8 @@ export const App: React.FC = () => {
             marginBottom: "12px",
             padding: "8px 14px",
             borderRadius: "6px",
-            background: "var(--coral-alpha-20)",
-            border: "1px solid var(--coral)",
+            background: "var(--cream)",
+            border: "2px solid var(--coral)",
             color: "var(--navy)",
             display: "flex",
             alignItems: "center",
@@ -1076,7 +1076,7 @@ export const App: React.FC = () => {
             {isBn ? "কাঁচা ফরেনসিক তথ্য" : "Raw Forensic Event"}
           </button>
           <span className="font-mono" style={{ color: "var(--cream-alpha-65)", fontSize: "12px" }}>
-            [? : Shortcuts | Shift+D: Demo | Shift+A: Audit | Shift+P: Pitch Deck | Shift+W: Devices | Shift+R: Reset]
+            [? : Shortcuts | Shift+D: Demo | Shift+S: Sovereignty | Shift+L: Language | Shift+A: Audit | Shift+P: Pitch Deck | Shift+W: Devices | Shift+R: Reset]
           </span>
         </div>
       </footer>

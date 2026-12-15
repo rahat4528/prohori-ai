@@ -47,13 +47,24 @@ def redact_string(text: str) -> str:
     return text
 
 
+# Non-secret password metadata emitted by the deception honeypot (never contains plaintext)
+PASSWORD_METADATA_ALLOWLIST = {
+    "password_length",
+    "password_classes",
+    "password_is_common",
+    "password_fingerprint",
+}
+
+
 def redact_data(data: dict | list | str | Any) -> Any:
     """Recursively scrub sensitive keys and regex patterns from any Python data structure."""
     if isinstance(data, dict):
         scrubbed = {}
         for k, v in data.items():
             k_lower = str(k).lower()
-            if any(sensitive in k_lower for sensitive in SENSITIVE_KEYS):
+            if k_lower in PASSWORD_METADATA_ALLOWLIST:
+                scrubbed[k] = v
+            elif any(sensitive in k_lower for sensitive in SENSITIVE_KEYS):
                 scrubbed[k] = "[REDACTED_CREDENTIAL]"
             else:
                 scrubbed[k] = redact_data(v)

@@ -118,7 +118,7 @@ async def proxy_websocket_stream(websocket: WebSocket):
         return
 
     upstream_url = _upstream_ws_url("/stream")
-    forward_headers: dict[str, str] = {}
+    forward_headers: dict[str, str] = {"x-forwarded-for": client_ip}
     for hdr_name in ("origin", "cookie", "x-api-key", "sec-websocket-protocol"):
         val = websocket.headers.get(hdr_name)
         if val:

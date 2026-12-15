@@ -222,7 +222,7 @@ export const AuthDialog: React.FC<AuthDialogProps> = ({
               {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
             </button>
           </div>
-          <span id="prohori-auth-help" style={{ fontSize: "11.5px", color: "var(--navy-alpha-70)" }}>
+          <span id="prohori-auth-help" style={{ fontSize: "11.5px", color: "var(--navy-alpha-75)" }}>
             {isBn
               ? "আপনার .env ফাইল বা সার্ভার কনসোল থেকে PROHORI_API_KEY দিন।"
               : "Paste the PROHORI_API_KEY configured in your server environment (.env)."}

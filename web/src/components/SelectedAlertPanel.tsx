@@ -478,7 +478,7 @@ export const SelectedAlertPanel: React.FC<SelectedAlertPanelProps> = ({
               {isBn ? "সংক্ষেপ: সহজ ভাষায় এই ঘটনাটি বুঝুন" : "Quick Guide: What You Need to Know"}
             </h3>
           </div>
-          <span style={{ fontSize: "12px", color: "var(--navy-alpha-70)", fontStyle: "italic" }}>
+          <span style={{ fontSize: "12px", color: "var(--navy-alpha-75)", fontStyle: "italic" }}>
             {isBn ? "অ-প্রকৌশলীদের জন্য সহজ ব্যাখ্যা" : "Non-technical beginner breakdown"}
           </span>
         </div>
@@ -613,7 +613,7 @@ export const SelectedAlertPanel: React.FC<SelectedAlertPanelProps> = ({
                 <InfoTooltip term="Confidence Score" isBn={isBn} size={11} />
               </span>
             </div>
-            <p style={{ margin: "3px 0 0", fontSize: "12.5px", color: "var(--navy-alpha-70)" }}>
+            <p style={{ margin: "3px 0 0", fontSize: "12.5px", color: "var(--navy-alpha-75)" }}>
               {isBn
                 ? "প্রহরী এআই রিয়েল-টাইমে নেটওয়ার্ক ট্র্যাফিক বিশ্লেষণ করে ঝুঁকির মাত্রা ও প্রতিরক্ষার সুপারিশ নির্ধারণ করেছে।"
                 : "PROHORI AI analyzed the network traffic in real time and determined this incident's risk level and recommended actions."}
@@ -666,7 +666,7 @@ export const SelectedAlertPanel: React.FC<SelectedAlertPanelProps> = ({
               {isBn ? "কী ঘটেছে? (প্রযুক্তিগত প্রমাণ)" : "What Happened? (Technical Evidence)"}
             </h4>
           </div>
-          <p style={{ margin: "3px 0 0", fontSize: "12.5px", color: "var(--navy-alpha-70)" }}>
+          <p style={{ margin: "3px 0 0", fontSize: "12.5px", color: "var(--navy-alpha-75)" }}>
             {isBn
               ? "ঘটনার সময় আমাদের ডিকয় হানিপট ও সেন্সর দ্বারা সরাসরি সংগৃহীত নেটওয়ার্ক তথ্য।"
               : "Real connection details captured by our honeypots and sensors when the incident took place."}
@@ -773,7 +773,7 @@ export const SelectedAlertPanel: React.FC<SelectedAlertPanelProps> = ({
               {isBn ? "*কমান্ডগুলো কপি করে আপনার সার্ভারে প্রয়োগ করুন" : "*Copy and execute on your server terminal or router"}
             </span>
           </div>
-          <p style={{ margin: "3px 0 0", fontSize: "12.5px", color: "var(--navy-alpha-70)" }}>
+          <p style={{ margin: "3px 0 0", fontSize: "12.5px", color: "var(--navy-alpha-75)" }}>
             {isBn
               ? "নিচের কমান্ডগুলো আপনার সার্ভারের ফায়ারওয়ালে যোগ করলে এই আইপি থেকে আসা সকল ক্ষতিকর ডেটা প্যাকেট স্বয়ংক্রিয়ভাবে বাতিল হবে।"
               : "Execute these commands on your host terminal or firewall to immediately instruct the operating system to drop all incoming packets from this IP."}
@@ -1174,7 +1174,7 @@ export const SelectedAlertPanel: React.FC<SelectedAlertPanelProps> = ({
               {isBn ? "কার্ডে ক্লিক করে বিস্তারিত প্রশমন নীতি দেখুন" : "Click citation for technical mitigation details"}
             </span>
           </div>
-          <p style={{ margin: "3px 0 0", fontSize: "12.5px", color: "var(--navy-alpha-70)" }}>
+          <p style={{ margin: "3px 0 0", fontSize: "12.5px", color: "var(--navy-alpha-75)" }}>
             {isBn
               ? "আন্তর্জাতিক সাইবার নিরাপত্তা মানদণ্ড অনুসারে এই আক্রমণ কীভাবে কাজ করে এবং কীভাবে স্থায়ী সমাধান করবেন তার বিবরণ।"
               : "Official cybersecurity references explaining how this attack method operates and how to prevent it."}
@@ -1433,7 +1433,7 @@ export const SelectedAlertPanel: React.FC<SelectedAlertPanelProps> = ({
               <MessageSquare size={18} color="var(--navy)" />
               <span>{isBn ? "এই ঘটনা সম্পর্কে এআই-কে জিজ্ঞাসা করুন" : "Ask PROHORI AI About This Incident"}</span>
             </div>
-            <p style={{ margin: "2px 0 0 28px", fontSize: "12px", color: "var(--navy-alpha-70)", fontWeight: 500, textAlign: "left" }}>
+            <p style={{ margin: "2px 0 0 28px", fontSize: "12px", color: "var(--navy-alpha-75)", fontWeight: 500, textAlign: "left" }}>
               {isBn ? "সহজ বাংলায় বা ইংরেজিতে প্রশ্ন করে বিস্তারিত জানুন" : "Ask questions in plain English or বাংলা to learn more"}
             </p>
           </div>

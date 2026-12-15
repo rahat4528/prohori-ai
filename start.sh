@@ -52,7 +52,7 @@ txt = txt.replace("PROHORI_API_KEY=CHANGE_ME_GENERATE_RANDOM_KEY", f"PROHORI_API
 txt = txt.replace("POSTGRES_PASSWORD=CHANGE_ME_BEFORE_DOCKER_UP", f"POSTGRES_PASSWORD={pg_pass}")
 pathlib.Path(dst).write_text(txt, encoding="utf-8")
 PY
-  echo "[+] Created .env with random PROHORI_API_KEY: $API_KEY"
+  echo "[+] Created .env with PROHORI_API_KEY=${API_KEY:0:4}… (saved to .env)"
 fi
 
 if [[ ! -x "$ROOT_DIR/.venv/bin/python" ]]; then

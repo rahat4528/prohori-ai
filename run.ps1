@@ -1,4 +1,4 @@
-# Prohori AI - Unified Windows Stack Launcher
+﻿# Prohori AI - Unified Windows Stack Launcher
 # Default: Binds 127.0.0.1 (loopback only), generates a unique local PROHORI_API_KEY,
 # installs pinned/lockfile dependencies, and tracks spawned PIDs in .prohori.pids.json.
 # Usage:
@@ -92,8 +92,9 @@ if (-not (Test-Path $envPath)) {
     $content = $template.Replace("PROHORI_API_KEY=CHANGE_ME_GENERATE_RANDOM_KEY", "PROHORI_API_KEY=$generatedKey")
     $content = $content.Replace("POSTGRES_PASSWORD=CHANGE_ME_BEFORE_DOCKER_UP", "POSTGRES_PASSWORD=$pgPass")
     [System.IO.File]::WriteAllText($envPath, $content, [System.Text.UTF8Encoding]::new($false))
+    $maskedKey = $generatedKey.Substring(0, [Math]::Min(4, $generatedKey.Length))
     Write-Host "[+] Created .env with a generated random PROHORI_API_KEY." -ForegroundColor Green
-    Write-Host "    Operator Sign-In Key: $generatedKey" -ForegroundColor Yellow
+    Write-Host "    PROHORI_API_KEY=$maskedKey… (saved to .env)" -ForegroundColor Yellow
 }
 
 # 3. Ensure Python .venv & dependencies

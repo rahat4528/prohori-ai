@@ -54,12 +54,12 @@ Prohori AI is an AI-native, self-hostable Security Operations Center. It replace
 | Architecture Layer | Prohori Implementation | Point-Scoring Technical Value |
 |---|---|---|
 | **User Interaction** | React 19 + TypeScript + Vite (`web/`) | Dense, tactical SOC dark console. Projector-optimized contrast. |
-| **Application Logic** | Python 3.11+ / FastAPI (`api/app/`) | Asynchronous, non-blocking ingestion and WebSocket broadcast bus. |
+| **Application Logic** | Python 3.11–3.13 / FastAPI (`api/app/`) | Asynchronous, non-blocking ingestion and WebSocket broadcast bus. |
 | **AI Intelligence** | Multi-Provider Engine (`analyst/providers/`) | Google Gemini free-tier, Groq Llama-3.3, local Ollama (Llama 3.2), deterministic offline RAG. |
-| **Knowledge Retrieval** | In-Memory Token RAG + Curated STIX/NVD (`knowledge/`) | Retrieval-Augmented Generation (RAG) over MITRE ATT&CK techniques, CVEs, and CWEs (pgvector-ready for enterprise). |
+| **Knowledge Retrieval** | In-Memory Token RAG + Curated ATT&CK/CVE/CWE KB (`knowledge/`) | Retrieval-Augmented Generation (RAG) over 31 curated MITRE ATT&CK, CVE, and CWE records in `knowledge/data/curated_kb.py` (no STIX bundle/library at runtime; pgvector is planned roadmap). |
 | **Agent Orchestration** | Autonomous Agents (`analyst/agents/`) | Triage, Correlation, and Response Advisor agents with Human-in-the-Loop gates. |
-| **Data Infrastructure** | SQLite / PostgreSQL + JSONB | Unified telemetry store with relational integrity, JSONB metadata, and schema support for pgvector embeddings. |
-| **Deployment & Security** | Docker Compose (`infra/`) + On-Premises Mode | One-command orchestration; strictly defensible lab scope; zero-cloud data sovereignty mode. |
+| **Data Infrastructure** | SQLite / PostgreSQL + JSONB | Unified telemetry store with relational integrity and JSONB metadata. |
+| **Deployment & Security** | Docker Compose (`infra/`) + On-Premises Mode | `docker compose --env-file .env -f infra/docker-compose.yml up --build -d` from repo root; loopback-published ports; zero-cloud default sovereignty mode. Windows (`start_all.bat`) is primary, Linux/macOS (`./start.sh`) secondary. |
 
 ---
 

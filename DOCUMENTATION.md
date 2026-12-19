@@ -11,7 +11,7 @@ All project details, architecture specifications, implementation logs, local tes
 | Guide | Description | Direct Link |
 |---|---|---|
 | **Complete Project & Engineering Manual** | All-in-one manual covering project details, history, setup, testing, and deployment | [`docs/COMPLETE_DOCUMENTATION.md`](docs/COMPLETE_DOCUMENTATION.md) |
-| **Clean PC Local Testing Guide** | Step-by-step beginner guide to clone, run, and test on any clean computer | [`docs/HOW_TO_TEST_LOCALLY.md`](docs/HOW_TO_TEST_LOCALLY.md) |
+| **Clean PC Local Testing Guide** | Windows-first (PowerShell 5.1) step-by-step guide to clone, run, sign in, and test on a clean PC; Linux/macOS secondary | [`docs/HOW_TO_TEST_LOCALLY.md`](docs/HOW_TO_TEST_LOCALLY.md) |
 | **Chronological Development Log** | Detailed engineering log across all 7 development phases | [`docs/DEVELOPMENT_LOG.md`](docs/DEVELOPMENT_LOG.md) |
 | **Deployment & Cloud Hosting Guide** | Render Blueprint (`exs-dbrh0kec6qcc73dstli0`), Vercel, and Docker setup | [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) |
 | **Strict 90/10 Design System & Palette** | Mathematical Navy/Cream/Coral tokens, WCAG ratios & linters | [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md) |

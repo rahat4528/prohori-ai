@@ -91,7 +91,7 @@ This document prepares Team Orionids for the toughest technical, operational, an
 When presenting or answering technical judge questions, Team Orionids adheres strictly to the following verified wording to maintain absolute credibility:
 
 1. **Default AI Engine**:
-   - *Safe Wording*: Prohori defaults out-of-the-box to `DeterministicOfflineProvider` (`analyst/providers/offline.py`). It is a high-speed, rule- and keyword-guided expert system using Jaccard token overlap against curated MITRE STIX 2.1 knowledge files — not a generative neural LLM.
+   - *Safe Wording*: Prohori defaults out-of-the-box to `DeterministicOfflineProvider` (`analyst/providers/offline.py`). It is a high-speed, rule- and keyword-guided expert system using token overlap against curated MITRE ATT&CK / CVE / CWE knowledge records (`knowledge/data/curated_kb.py`) — not a generative neural LLM.
    - *Neural LLM Role*: Local Ollama (`llama3.2`) or cloud providers (Gemini / Groq) are opt-in reasoning layers for generative narrative expansion and conversational inquiry.
 
 2. **Analysis Latency**:

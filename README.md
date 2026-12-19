@@ -257,6 +257,59 @@ prohori-ai/
 > 💡 **Testing on a fresh or unfamiliar computer?** Follow our comprehensive, beginner-friendly guide:  
 > 👉 [**Step-by-Step Clean PC Testing Guide (`docs/HOW_TO_TEST_LOCALLY.md`)**](docs/HOW_TO_TEST_LOCALLY.md)
 
+### 🪟 Windows Quick Path (Primary — PowerShell 5.1, Exact Click/Type Sequence)
+
+Windows 10/11 with the built-in PowerShell 5.1 is the primary, best-tested path. Follow these steps in order; Linux/macOS notes are secondary and appear under each launch method.
+
+**1. Install the three tools (once):**
+   - **Python 3.12 or 3.13** from [python.org/downloads](https://www.python.org/downloads/): run the installer and **tick "Add python.exe to PATH"** on the first screen before clicking Install. Do not use the Microsoft Store version.
+   - **Node.js 22 LTS** from [nodejs.org](https://nodejs.org/): run the `.msi` installer with default options (Vite 8 requires Node >=20.19; Node 22 LTS is recommended, and Node 18 will fail).
+   - **Git for Windows** from [git-scm.com](https://git-scm.com/): default options are fine.
+   - Close and reopen PowerShell, then verify all three:
+     ```powershell
+     python --version   # expect Python 3.12.x or 3.13.x (3.11-3.13 supported)
+     node --version     # expect v22.x.x (>=20.19)
+     git --version
+     ```
+   - ⚠️ **Microsoft Store stub trap:** if `python --version` opens the Microsoft Store (or prints nothing), Python is not properly installed/on PATH. Fix: install Python 3.12/3.13 from python.org with the PATH box ticked, then go to **Settings -> Apps -> Advanced app settings -> App execution aliases** and switch **off** `python.exe` and `python3.exe`. Reopen PowerShell and re-verify (`py --version` should also work via the Python launcher).
+
+**2. Clone to a short path (no spaces, not OneDrive):**
+   ```powershell
+   cd C:\
+   git clone https://github.com/rahat4528/prohori-ai.git
+   cd C:\prohori-ai
+   ```
+   Use a short local path like `C:\prohori-ai`. Do **not** clone into OneDrive, Desktop, or Documents (sync/antivirus locking can break `.venv` and `node_modules`), and avoid folders with spaces in the name. Every command below assumes your prompt shows `C:\prohori-ai>`.
+
+**3. Do NOT copy `.env.example`:**
+   Skip any `copy .env.example .env` step from older guides — its placeholder secrets either stop the stack from starting or leave it protected by a known placeholder. The launcher creates `.env` with a fresh random `PROHORI_API_KEY` automatically (or replaces placeholder/empty keys unless `DEMO_MODE=true`).
+
+**4. Launch:**
+   ```powershell
+   .\start_all.bat
+   ```
+   (The `.\` prefix is required in PowerShell; double-clicking `start_all.bat` in File Explorer also works.) First run takes a few minutes: it creates `.env` + `.venv`, installs Python and frontend dependencies, checks ports, starts **all 5 services** bound to `127.0.0.1`, verifies health endpoints, and opens the browser. Stop everything cleanly later with `.\run.ps1 -Stop` (or `.\start_all.bat -Stop`).
+   - **Execution policy:** `start_all.bat` bypasses PowerShell's script policy per process. If you run `run.ps1` directly and see *"running scripts is disabled on this system"*, use:
+     ```powershell
+     powershell -ExecutionPolicy Bypass -File .\run.ps1
+     ```
+   - **Windows Firewall prompt:** loopback mode (`127.0.0.1`) needs no inbound LAN access. If you explicitly opt into LAN mode (`.\run.ps1 -Lan` on trusted networks only), allow **Private networks** (leave Public unticked).
+
+**5. Sign in:**
+   The browser opens <http://127.0.0.1:3000>. Click **Operator Sign-In**, open `C:\prohori-ai\.env` in Notepad (`notepad .env` from the project folder), copy everything after `PROHORI_API_KEY=`, and paste it into the sign-in dialog. Live telemetry remains locked until signed in — that is expected fail-closed behavior. Never commit `.env` or share the key.
+
+**6. Ports (all loopback `127.0.0.1` by default):**
+
+   | Port | Service | URL |
+   |---|---|---|
+   | 3000 | Operator Console | <http://127.0.0.1:3000> |
+   | 8000 | Event API & AI SOC Core | <http://127.0.0.1:8000/docs> |
+   | 8081 | Deception Honeypot | <http://127.0.0.1:8081> |
+   | 8082 | API Abuse Guard | <http://127.0.0.1:8082/guard/status> |
+   | 8083 | Asset Discovery Sensor | <http://127.0.0.1:8083/healthz> |
+
+---
+
 ### 🚀 Universal 1-Click Launch (Runs from ANY folder in PowerShell)
 
 If you just want to run everything with a single copy-paste, run this in PowerShell:
@@ -266,9 +319,9 @@ if (Test-Path ".git") { git pull } elseif (Test-Path "prohori-ai\.git") { cd pro
 ```
 
 > 💡 **What this line does automatically:**
-> - Detects whether you are already inside `prohori-ai`, in the parent directory (`C:\Users\YourName`), or starting on a clean computer.
+> - Detects whether you are already inside `prohori-ai`, in the parent directory (`<your-home-folder>`), or starting on a clean computer.
 > - Automatically clones or pulls the latest code.
-> - Enters the project root folder and executes `start_all.bat` seamlessly.
+> - Enters the project root folder and executes `start_all.bat` seamlessly (requires Python 3.11–3.13 and Node.js >=20.19 / 22 LTS; first run creates `.env` with a random key — paste `PROHORI_API_KEY` from `.env` into **Operator Sign-In**).
 
 ---
 
@@ -293,10 +346,10 @@ if (Test-Path ".git") { git pull } elseif (Test-Path "prohori-ai\.git") { cd pro
 Before installing, verify these 3 tools in your terminal:
 1. **Git**: Distributed version control.  
    *Verify*: `git --version` (e.g. `git version 2.40+`)
-2. **Python (3.11, 3.12, or 3.13)**: Python runtime for AI Core and microservice sensors.  
+2. **Python 3.11–3.13** (on Windows install **3.12 or 3.13** from python.org; Python 3.14+ and <3.11 are unsupported): Python runtime for AI Core and microservice sensors.  
    *Verify*: `python --version`  
-   *(⚠️ Windows Installation Note: You MUST check the box **"Add python.exe to PATH"** in the Python installer).*
-3. **Node.js (18+, 20+, or 22+ LTS) & npm**: JavaScript runtime for the React 19 web console.  
+   *(⚠️ Windows: you MUST tick **"Add python.exe to PATH"** in the python.org installer, and avoid the Microsoft Store stub — if `python` opens the Store, turn off the `python.exe`/`python3.exe` App execution aliases in Settings).*
+3. **Node.js >= 20.19 (22 LTS recommended) & npm** (the React 19 console uses Vite 8, which fails on Node 18): JavaScript runtime for the Operator Console.  
    *Verify*: `node --version` and `npm --version`
 4. **Modern Web Browser**: Google Chrome, Microsoft Edge, Brave, Firefox, or Safari (no browser extensions required).
 
@@ -317,31 +370,29 @@ npm --version
 *If any tool is missing, install it from [git-scm.com](https://git-scm.com/), [python.org](https://www.python.org/), or [nodejs.org](https://nodejs.org/).*
 
 #### Step 2: Clone the Repository
-Clone the repository to your computer:
+On Windows, clone to a short local path with no spaces (not OneDrive, Desktop, or Documents):
 ```powershell
+cd C:\
 git clone https://github.com/rahat4528/prohori-ai.git
+cd C:\prohori-ai
 ```
+*(Linux/macOS: `git clone https://github.com/rahat4528/prohori-ai.git && cd prohori-ai` in a path without spaces).*
 *(If you have already cloned the repository previously, skip to Step 3).*
 
 #### Step 3: Enter the Project Root Directory
-Navigate into the newly cloned project folder:
+Navigate into the project folder:
 ```powershell
-cd prohori-ai
+cd C:\prohori-ai   # or cd prohori-ai
 ```
-> ⚠️ **CRITICAL NOTE**: You **MUST** run all subsequent commands from inside the `prohori-ai` folder! If your terminal prompt displays `C:\Users\YourName>` instead of `C:\Users\YourName\prohori-ai>`, running scripts will fail with `File does not exist` or `ModuleNotFoundError`.
+> ⚠️ **CRITICAL NOTE**: You **MUST** run all subsequent commands from inside the `prohori-ai` folder! If your terminal prompt displays `<your-home-folder>>` instead of `...\prohori-ai>`, running scripts will fail with `File does not exist` or `ModuleNotFoundError`.
 
-#### Step 4: Create Local Environment Configuration (`.env`)
-Create your local environment configuration file from the provided example template:
-```powershell
-# Windows PowerShell / CMD:
-copy .env.example .env
+#### Step 4: Local Environment Configuration (`.env`) — Do NOT Copy `.env.example`
+> ⚠️ **Placeholder trap:** Do **not** run `copy .env.example .env` / `cp .env.example .env`. `.env.example` contains placeholder secrets (`PROHORI_API_KEY=CHANGE_ME_GENERATE_RANDOM_KEY`, `POSTGRES_PASSWORD=CHANGE_ME_BEFORE_DOCKER_UP`). The launchers intentionally refuse to export the placeholder key, and the API + Discovery sensor fail closed when `PROHORI_API_KEY` is missing or invalid.
 
-# macOS / Linux:
-cp .env.example .env
-```
+Let `.\start_all.bat` (Windows) or `./start.sh` (Linux/macOS) create `.env` automatically with freshly generated random secrets — or auto-heal an existing placeholder `.env` (unless `DEMO_MODE=true`). After launching, copy `PROHORI_API_KEY` from `.env` into **Operator Sign-In** in the web console.
 
 #### Step 5: Provision Python Virtual Environment & Install Dependencies
-Create a dedicated virtual environment (`.venv`) and install all pinned backend dependencies:
+Create a dedicated virtual environment (`.venv`) and install all pinned backend dependencies (automatically handled by Method A, or run manually for Method B/C):
 ```powershell
 # Create virtual environment:
 python -m venv .venv
@@ -349,15 +400,17 @@ python -m venv .venv
 # Install dependencies directly into .venv (bypasses Windows script execution policy restrictions):
 .\.venv\Scripts\python.exe -m pip install --upgrade pip
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+# For running tests / linters (Method C), also install dev tools:
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
 ```
-*(On macOS/Linux: `source .venv/bin/activate && pip install -r requirements.txt`)*
+*(On macOS/Linux: `.venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt`)*
 
 #### Step 6: Install Frontend Dependencies
-Install the React 19 web console packages directly from the root directory:
+Install the React 19 web console packages from locked dependencies:
 ```powershell
-npm --prefix web install
+npm --prefix web ci
 ```
-*(Using `--prefix web` allows you to stay safely in the project root without navigating into subfolders).*
+*(Or `(cd web && npm ci)`; if installing inside `web\`, `--prefix web` avoids directory navigation issues).*
 
 ---
 
@@ -365,90 +418,103 @@ npm --prefix web install
 
 Choose the launch method that fits your workflow:
 
-#### ⚡ Method A: Automated One-Click Setup (Recommended for Windows)
+#### ⚡ Method A: Automated One-Click Setup (Recommended for Windows & Linux/macOS)
 
-- **What it does**: Automatically checks runtimes, creates `.env` and `.venv` if missing, installs dependencies, binds all services to `0.0.0.0` (ready for local and Wi-Fi access), spawns all 4 microservices in dedicated labeled windows, and opens your browser.
+- **What it does**: Validates Python (`3.11–3.13`) and Node (`>=20.19`), generates `.env` with random secrets (and auto-heals placeholder `.env` files), provisions `.venv` + dependencies + `npm ci`, checks that ports `8000`, `8081`, `8082`, `8083`, `3000` are free, starts **all 5 services** bound safely to `127.0.0.1` by default (use `-Lan` on trusted networks only), polls all 5 health/readiness endpoints, and opens the browser.
 - **When to use it**: Recommended for all Windows users, hackathon evaluators, and quick demonstrations.
 - **Exact Copy-Paste Command**:
   ```powershell
   if (Test-Path "prohori-ai") { cd prohori-ai }; .\start_all.bat
   ```
-  *(Or double-click `start_all.bat` directly inside the `prohori-ai` folder in Windows File Explorer).*
+  *(Or double-click `start_all.bat` directly inside the `prohori-ai` folder in Windows File Explorer; on Linux/macOS run `./start.sh`. Stop anytime with `.\run.ps1 -Stop` or `./start.sh --stop`.)*
 - **Expected Output**:
-  A master console window will report:
+  The launcher reports a masked API key preview (`PROHORI_API_KEY=abcd...`), prints `.env` sign-in instructions, verifies all 5 ports healthy, and opens your browser to <http://127.0.0.1:3000>:
   ```text
   ======================================================================
-  [SUCCESS] All 4 Prohori AI services are running!
+   Prohori AI — Ready! (All 5 services verified healthy)
   ======================================================================
-    - Operator Console:    http://localhost:3000
-    - Event API & Core:    http://localhost:8000
-    - Interactive Docs:    http://localhost:8000/docs
-    - Deception Honeypot:  http://localhost:8081
-    - API Abuse Guard:     http://localhost:8082
+    Operator Console:   http://127.0.0.1:3000
+    Event API & Core:   http://127.0.0.1:8000/docs
+    Deception Honeypot: http://127.0.0.1:8081
+    API Abuse Guard:    http://127.0.0.1:8082/guard/status
+    Discovery Sensor:   http://127.0.0.1:8083/healthz
   ======================================================================
   ```
-  Four labeled terminal windows will appear on your desktop running each microservice.
-- **How to verify it worked**: Your web browser will automatically open [**http://localhost:3000**](http://localhost:3000) showing the Prohori AI Operator Console.
+- **How to verify it worked**: Open [**http://127.0.0.1:3000**](http://127.0.0.1:3000), click **Operator Sign-In**, and paste the `PROHORI_API_KEY=` value from `.env`.
 
 > [!TIP]
-> **Home Wi-Fi / Local Network (LAN) Multi-Device Access**:  
-> Because services bind to `0.0.0.0`, any phone, tablet, or laptop connected to the same Wi-Fi can access the console via `http://<SERVER-IP>:3000` (e.g. `http://192.168.0.198:3000`).  
-> *Windows Firewall rule (Run as Admin once)*:  
-> `New-NetFirewallRule -DisplayName "Prohori AI SOC" -Direction Inbound -LocalPort 3000,8000,8081,8082 -Protocol TCP -Action Allow`
+> **Optional Local Network (LAN) Multi-Device Access (Trusted Networks Only)**:  
+> By default all services bind strictly to `127.0.0.1`. To demonstrate phone/tablet Wi-Fi access on a trusted private network, launch with `.\run.ps1 -Lan` (or `./start.sh --lan`) and allow **Private networks** in the Windows Firewall prompt if prompted.
 
 ---
 
-#### 🛠️ Method B: Manual Setup (Terminal-by-Terminal)
+#### 🛠️ Method B: Manual Setup (Terminal-by-Terminal, 5 Services)
 
 - **What it does**: Runs each microservice individually in its own terminal window.
-- **When to use it**: When running on macOS/Linux, when debugging a specific microservice, or when you want direct visibility into individual service logs.
+- **When to use it**: When debugging a specific microservice or inspecting live logs per process without the launcher.
 - **Exact Copy-Paste Commands**:
-  Open 4 separate terminal windows. In **every** window, ensure you are inside `prohori-ai`:
+  Open **5** separate terminal windows inside `prohori-ai`. In **every** terminal, first export the shared key from `.env` (or generate a random session key — **never** use the `CHANGE_ME...` placeholder):
+  ```powershell
+  # Windows PowerShell (run in each of terminals 1-4):
+  $env:PROHORI_API_KEY = (Get-Content .env | Where-Object { $_ -match '^PROHORI_API_KEY=' }) -replace '^PROHORI_API_KEY=', ''
+  $env:PYTHONPATH = "api;."
+  ```
+  ```bash
+  # macOS / Linux (run in each of terminals 1-4):
+  set -a; source .env; set +a
+  export PYTHONPATH="api:."
+  ```
 
   - **Terminal 1: Event API & AI SOC Core (Port 8000)**
     ```powershell
-    cd prohori-ai
-    $env:PYTHONPATH="api;."
-    .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
     ```
-    *(macOS/Linux: `export PYTHONPATH="api:."; .venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload`)*
+    *(macOS/Linux: `.venv/bin/python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload`)*
 
   - **Terminal 2: Deception Honeypot Sensor (Port 8081)**
     ```powershell
-    cd prohori-ai
-    $env:PYTHONPATH="api;."
-    .\.venv\Scripts\python.exe -m uvicorn sensors.deception.main:app --host 0.0.0.0 --port 8081 --reload
+    $env:EVENT_API_URL="http://127.0.0.1:8000"
+    .\.venv\Scripts\python.exe -m uvicorn sensors.deception.main:app --host 127.0.0.1 --port 8081 --reload
     ```
-    *(macOS/Linux: `export PYTHONPATH="api:."; .venv/bin/uvicorn sensors.deception.main:app --host 0.0.0.0 --port 8081 --reload`)*
+    *(macOS/Linux: `EVENT_API_URL="http://127.0.0.1:8000" .venv/bin/python -m uvicorn sensors.deception.main:app --host 127.0.0.1 --port 8081 --reload`)*
 
   - **Terminal 3: API Abuse Guard Rate Limiter (Port 8082)**
     ```powershell
-    cd prohori-ai
-    $env:PYTHONPATH="api;."
     $env:UPSTREAM_URL="http://127.0.0.1:8000"
     $env:EVENT_API_URL="http://127.0.0.1:8000"
-    .\.venv\Scripts\python.exe -m uvicorn sensors.ratelimiter.main:app --host 0.0.0.0 --port 8082 --reload
+    .\.venv\Scripts\python.exe -m uvicorn sensors.ratelimiter.main:app --host 127.0.0.1 --port 8082 --reload
     ```
-    *(macOS/Linux: `export PYTHONPATH="api:."; export UPSTREAM_URL="http://127.0.0.1:8000"; export EVENT_API_URL="http://127.0.0.1:8000"; .venv/bin/uvicorn sensors.ratelimiter.main:app --host 0.0.0.0 --port 8082 --reload`)*
+    *(macOS/Linux: `UPSTREAM_URL="http://127.0.0.1:8000" EVENT_API_URL="http://127.0.0.1:8000" .venv/bin/python -m uvicorn sensors.ratelimiter.main:app --host 127.0.0.1 --port 8082 --reload`)*
 
-  - **Terminal 4: React Operator Console (Port 3000)**
+  - **Terminal 4: Asset Discovery Sensor (Port 8083)**
     ```powershell
-    cd prohori-ai
-    npm --prefix web run dev
+    $env:EVENT_API_URL="http://127.0.0.1:8000"
+    .\.venv\Scripts\python.exe -m uvicorn sensors.discovery.main:app --host 127.0.0.1 --port 8083 --reload
+    ```
+    *(macOS/Linux: `EVENT_API_URL="http://127.0.0.1:8000" .venv/bin/python -m uvicorn sensors.discovery.main:app --host 127.0.0.1 --port 8083 --reload`)*
+
+  - **Terminal 5: React Operator Console (Port 3000)**
+    ```powershell
+    npm --prefix web run dev -- --host 127.0.0.1 --port 3000
     ```
 - **Expected Output**:
-  - Terminals 1–3: `INFO: Uvicorn running on http://0.0.0.0:PORT (Press CTRL+C to quit)`.
-  - Terminal 4: `VITE v8.3.6 ready in ... ms -> Local: http://localhost:3000/`.
-- **How to verify it worked**: Navigate to [**http://localhost:3000**](http://localhost:3000) in your web browser.
+  - Terminals 1–4: `INFO: Uvicorn running on http://127.0.0.1:PORT (Press CTRL+C to quit)`.
+  - Terminal 5: `VITE ... ready in ... ms -> Local: http://127.0.0.1:3000/`.
+- **How to verify it worked**: Navigate to [**http://127.0.0.1:3000**](http://127.0.0.1:3000) and sign in with `PROHORI_API_KEY` from `.env`.
+
+- **Docker Compose Alternative**: If running the containerized stack under `infra/`, pass the root `.env` explicitly:
+  ```bash
+  docker compose -f infra/docker-compose.yml --env-file .env up --build
+  ```
 
 ---
 
 #### 🧪 Method C: Development & Testing Mode
 
-- **What it does**: Runs developer tests, type checking, linting, and automated color palette audits to verify code health.
+- **What it does**: Runs developer tests (`requirements-dev.txt`), type checking, linting, and automated color palette audits to verify code health.
 - **When to use it**: Before committing code, during code reviews, or when verifying system integrity on a fresh development machine.
 - **Exact Copy-Paste Commands**:
-  From inside the `prohori-ai` directory, run:
+  From inside the `prohori-ai` directory (with dev dependencies installed: `.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt`), run:
 
   1. **Run Full Backend & Sensor Pytest Suite + Frontend Smoke Tests**:
      ```powershell
@@ -490,14 +556,15 @@ Choose the launch method that fits your workflow:
 | Error Message / Symptom | Root Cause | Step-by-Step Solution |
 |---|---|---|
 | `fatal: destination path 'prohori-ai' already exists and is not an empty directory.` | The repository has already been cloned to this location. | Do **not** re-run `git clone`. Simply navigate into the existing folder with `cd prohori-ai`. If you want to update it to the latest code, run `git pull`. |
-| `The argument '.\run.ps1' to the -File parameter does not exist.` | Your terminal is sitting in `C:\Users\YourName>` (outside the project folder). | Enter the project directory first: run `cd prohori-ai`, then run `powershell -ExecutionPolicy Bypass -File .\run.ps1`. Or use the universal command: `if (Test-Path "prohori-ai") { cd prohori-ai }; powershell -ExecutionPolicy Bypass -File .\run.ps1` |
-| Browser loads old website or project (e.g. `ERR_CONNECTION_REFUSED` or cached previous project) instead of Prohori AI | Stale browser Service Worker or Cache Storage from an old project running on port 3000, or local services not running. | 1. Ensure `start_all.bat` is running.<br>2. Open Chrome DevTools (`F12`) &rarr; **Application** &rarr; **Service Workers** &rarr; click **Unregister**. Under **Storage**, click **Clear site data**.<br>3. Hard reload with `Ctrl + F5` or `Ctrl + Shift + R`. |
-| `File ... Activate.ps1 cannot be loaded because running scripts is disabled on this system.` | Windows PowerShell defaults to `ExecutionPolicy Restricted` (blocks `.ps1` execution). | **Solution 1 (Recommended)**: Use `.\start_all.bat` (batch files have no script execution restrictions).<br>**Solution 2**: Run Python directly without activating: `.\.venv\Scripts\python.exe ...`<br>**Solution 3**: Unblock current session with `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`. |
+| `The argument '.\run.ps1' to the -File parameter does not exist.` | Your terminal is sitting outside `prohori-ai`. | Enter the project directory first: run `cd C:\prohori-ai` (or `cd prohori-ai`), then run `.\start_all.bat`. |
+| `SECURITY FAILURE: PROHORI_API_KEY is not set or uses a known placeholder` | `.env.example` was copied by hand (`CHANGE_ME...`), or a terminal launched uvicorn without exporting `PROHORI_API_KEY`. | Delete `.env` (or leave it with the placeholder) and run `.\start_all.bat` / `./start.sh`, which generates and exports a real key automatically. In manual shells, export `PROHORI_API_KEY` from `.env` before starting Uvicorn. |
+| `python` opens Microsoft Store or is unsupported (`<3.11` or `>=3.14`) | Microsoft Store App Execution Alias intercepts `python`, or an unsupported Python version is active on `PATH`. | Install Python 3.12 or 3.13 from python.org with **"Add python.exe to PATH"** checked, then disable `python.exe`/`python3.exe` in **Settings -> Apps -> App execution aliases**. |
+| `File ... Activate.ps1 cannot be loaded because running scripts is disabled on this system.` | Windows PowerShell defaults to `ExecutionPolicy Restricted` (blocks `.ps1` execution). | **Solution 1 (Recommended)**: Use `.\start_all.bat` (batch files have no script execution restrictions).<br>**Solution 2**: Run Python directly without activating: `.\.venv\Scripts\python.exe ...`<br>**Solution 3**: `powershell -ExecutionPolicy Bypass -File .\run.ps1`. |
 | `Set-Location : A positional parameter cannot be found that accepts argument 'start_all.bat'` | Two commands were copied together and pasted onto one line (`cd prohori-ai start_all.bat`). | Execute commands one at a time: first type `cd prohori-ai` and press Enter, then type `.\start_all.bat` and press Enter. |
 | `ModuleNotFoundError: No module named 'sensors'` or `No module named 'app'` | Terminal is not in the root directory, or `$env:PYTHONPATH` was not exported. | Run `cd prohori-ai` and set `$env:PYTHONPATH="api;."`, or simply run `.\start_all.bat` which configures paths automatically. |
-| `File C:\Program Files\nodejs\npm.ps1 cannot be loaded` | Node.js `.ps1` wrapper is blocked by Windows script execution policy. | Run `npm.cmd --prefix web install` or run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`. |
-| `ERROR: [Errno 10048] error while attempting to bind on address ('0.0.0.0', 8000)` | Port `8000` (or `3000`, `8081`, `8082`) is still held open by a previous process. | Find and kill the stale process: run `netstat -ano \| findstr :8000`, then run `taskkill /F /PID <PID>` (or close previous terminal windows). |
-| Cannot access Web Console from another phone/laptop on Wi-Fi | Windows Firewall is blocking inbound connections on local network. | Open PowerShell as Administrator and run:<br>`New-NetFirewallRule -DisplayName "Prohori AI SOC" -Direction Inbound -LocalPort 3000,8000,8081,8082 -Protocol TCP -Action Allow` |
+| `File C:\Program Files\nodejs\npm.ps1 cannot be loaded` | Node.js `.ps1` wrapper is blocked by Windows script execution policy. | Run `npm.cmd --prefix web ci` or run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass`. |
+| `ERROR: [Errno 10048] ... port 8000` (or `3000`, `8081`, `8082`, `8083` already in use) | A previous session is still holding the port open. | Run `.\run.ps1 -Stop` cleanly, or locate the PID via `netstat -ano \| findstr :8000` and terminate only that Prohori process. |
+| Cannot access Web Console from another phone/laptop on Wi-Fi | Default mode binds `127.0.0.1` only, or Windows Firewall blocks inbound LAN traffic. | Launch with `.\run.ps1 -Lan` on trusted private networks and allow **Private networks** (or ports `3000,8000,8081,8082,8083`) in Windows Defender Firewall. |
 
 ---
 
@@ -506,20 +573,22 @@ Choose the launch method that fits your workflow:
 Use this checklist to confirm that all layers of the Prohori AI platform are functioning correctly:
 
 #### Infrastructure & Service Health
-- [ ] **React Operator Console**: Open [**http://localhost:3000**](http://localhost:3000) &rarr; Web UI loads cleanly in strict Navy (`#14213D`) and Cream (`#F4EDE0`).
+- [ ] **React Operator Console**: Open [**http://127.0.0.1:3000**](http://127.0.0.1:3000) &rarr; Web UI loads cleanly in strict Navy (`#14213D`) and Cream (`#F4EDE0`).
 - [ ] **Core Event API Health Check**: Open [**http://127.0.0.1:8000/healthz**](http://127.0.0.1:8000/healthz) &rarr; Returns `{"status": "healthy", "database": "connected"}`.
-- [ ] **Interactive API Documentation**: Open [**http://127.0.0.1:8000/docs**](http://127.0.0.1:8000/docs) &rarr; Swagger UI renders all 18 documented endpoints.
+- [ ] **Interactive API Documentation**: Open [**http://127.0.0.1:8000/docs**](http://127.0.0.1:8000/docs) &rarr; Swagger UI renders all documented endpoints.
 - [ ] **Deception Honeypot Trap**: Open [**http://127.0.0.1:8081**](http://127.0.0.1:8081) &rarr; Decoy web portal renders simulated credential traps.
-- [ ] **API Abuse Guard Reverse Proxy**: Open [**http://127.0.0.1:8082**](http://127.0.0.1:8082) &rarr; Responds and forwards traffic to upstream API.
+- [ ] **API Abuse Guard Reverse Proxy**: Open [**http://127.0.0.1:8082/guard/status**](http://127.0.0.1:8082/guard/status) &rarr; Responds with active limiter configuration.
+- [ ] **Asset Discovery Sensor**: Open [**http://127.0.0.1:8083/healthz**](http://127.0.0.1:8083/healthz) &rarr; Responds healthy with fail-closed auth enforced on `/scan` & `/allowlist`.
 
 #### Operational SOC Workflow & Feature Verification
-- [ ] **Live Attack Ingestion ("Run demo")**: Click **"Run demo"** in the top navigation bar &rarr; Live simulated attacks (SSH brute force, honeypot reconnaissance, API rate limit abuse) stream into the Alert Feed.
-- [ ] **Incident Dossier Triage**: Click any alert in the feed (e.g. `Brute Force Suspected (192.168.1.189)`) &rarr; The right panel renders the Master Incident Dossier with telemetry metrics and MITRE technique tags.
+- [ ] **Operator Authentication**: Sign in via **Operator Sign-In** with `PROHORI_API_KEY` from `.env` (`HttpOnly` cookie session established).
+- [ ] **Live Attack Ingestion ("Run demo")**: Click **"Run demo"** in the top navigation bar &rarr; Live simulated attacks stream into the Alert Feed tagged with clear `DEMO` / simulated labels.
+- [ ] **Incident Dossier Triage**: Click any alert in the feed (e.g. `Remote Takeover Attempt (Log4Shell)` / `198.51.100.23` RFC 5737 TEST-NET-2) &rarr; The right panel renders the Incident Dossier with telemetry metrics and grounded MITRE technique tags.
 - [ ] **AI Threat Consultation**: Click quick-action chips (e.g. "Firewall commands", "MITRE Details") &rarr; The AI analyst generates instant, contextual remediation guidance and iptables commands.
-- [ ] **Human-in-the-Loop (HITL) Containment**: Click **"Approve Defense Countermeasure"** &rarr; The alert changes state to "Defense Verified", firewall rules lock in, and an entry is recorded.
-- [ ] **Hash-Chained Audit Trail**: Click the top-right menu **"..."** &rarr; **"Audit Log"** &rarr; Verify that triage verdicts, analyst queries, and approved defense actions are recorded and pass `GET /audit/verify`.
+- [ ] **Human-in-the-Loop (HITL) Containment**: Click **"Approve Defense Countermeasure"** &rarr; The alert changes state to `APPROVED` (or honest enforcement status if limiter is detached), firewall rules lock in, and a hash-chained entry is recorded.
+- [ ] **Hash-Chained Audit Trail**: Click **"Audit Log"** (`Shift + A`) &rarr; Verify that triage verdicts, analyst queries, and approved defense actions are recorded and pass `GET /audit/verify`, and test **Handover Report** (`EN` / `বাংলা`).
 - [ ] **Bilingual Parity (English / বাংলা)**: Click the **"বাংলা"** button in the header &rarr; Entire interface, alerts, severity badges, and AI triage narratives switch immediately to native Bengali.
-- [ ] **Multi-Device Wi-Fi Detection & Live Dashboard**: Open `http://<SERVER-IP>:3000` from another device (phone/tablet/laptop) on the same Wi-Fi &rarr; Both devices appear in the **"Connected Devices"** panel with IP addresses, device names, and `● Online` status. Closing a tab immediately marks the device `○ Offline` in real-time across all connected screens.
+- [ ] **Multi-Device Wi-Fi Detection & Live Dashboard (Optional `-Lan` Mode)**: When started with `-Lan` on a trusted private network, open `http://<SERVER-IP>:3000` from another device &rarr; Both devices appear in **"Connected Devices"** with IP addresses and real-time `● Online` / `○ Offline` WebSocket presence.
 
 ---
 
@@ -628,18 +697,25 @@ npm --prefix web run build
 
 Two automated attack simulation scripts are bundled to demonstrate the real-time detection pipeline:
 
-1. **Deterministic 60-Second Replay Sequence**:
-   ```bash
-   python scripts/demo_replay.py
+1. **Deterministic 60-Second Replay Sequence** *(export `PROHORI_API_KEY` from `.env` first)*:
+   ```powershell
+   # Windows PowerShell:
+   $env:PROHORI_API_KEY = (Get-Content .env | Where-Object { $_ -match '^PROHORI_API_KEY=' }) -replace '^PROHORI_API_KEY=', ''
+   .\.venv\Scripts\python.exe scripts\demo_replay.py
    ```
-   Replays a realistic 5-phase intrusion campaign:  
-   `Recon Probe` &rarr; `Credential Stuffing` &rarr; `Brute Force Burst` &rarr; `API Abuse Block` &rarr; `CVE Match` &rarr; `Correlated Incident (INC-2026-0001)`.
+   ```bash
+   # macOS / Linux:
+   set -a; source .env; set +a
+   .venv/bin/python scripts/demo_replay.py
+   ```
+   Replays a realistic multi-phase intrusion campaign (RFC 5737 / TEST-NET simulation IPs):  
+   `Recon Probe` &rarr; `Credential Stuffing` &rarr; `Brute Force Burst` &rarr; `API Abuse Block` &rarr; `CVE Match` &rarr; `Correlated Incident`.
 
 2. **Live Interactive Traffic Generator**:
-   ```bash
-   python scripts/demo_traffic.py
+   ```powershell
+   .\.venv\Scripts\python.exe scripts\demo_traffic.py
    ```
-   Fires live HTTP traffic against your local honeypot and rate limiter, tripping decoy traps and generating HTTP 429 rate limit containment events.
+   Fires live HTTP traffic against your local honeypot and rate limiter, tripping decoy traps and generating HTTP 429 rate limit containment events (pass `PROHORI_API_KEY` in env so it queries `/events` cleanly).
 
 ---
 

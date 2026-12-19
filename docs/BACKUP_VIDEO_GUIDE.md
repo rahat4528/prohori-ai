@@ -19,16 +19,17 @@
 
 - [ ] **Step 1: Start All Local Daemons**
   ```powershell
-  # Run the background launcher from repo root
-  .\scripts\run_all.ps1
-  # OR run batch script:
-  .\run_dev.bat
+  # Run the launcher from repo root (C:\prohori-ai); all 5 services, loopback default
+  .\start_all.bat
+  # If execution policy blocks .\run.ps1 directly:
+  # powershell -ExecutionPolicy Bypass -File .\run.ps1
   ```
+  Then sign in via **Operator Sign-In** with the `PROHORI_API_KEY` value from `.env`.
   Verify the services respond:
-  - Console: `http://localhost:3000`
+  - Console: `http://127.0.0.1:3000`
   - Backend: `http://127.0.0.1:8000/healthz` (Status: 200, connected)
   - Honeypot: `http://127.0.0.1:8081` (Status: 200)
-  - Scanner: `http://127.0.0.1:8083/allowlist` (Status: 200)
+  - Scanner: `http://127.0.0.1:8083/healthz` (Status: 200; `/allowlist` itself requires the API key)
 
 - [ ] **Step 2: Clean Browser Window**
   - Open Microsoft Edge or Google Chrome to `http://localhost:3000`.
@@ -40,7 +41,8 @@
   - Open a second terminal window (PowerShell) on a secondary display, or position it minimized.
   - Type the replay command but do not press enter yet:
     ```powershell
-    .venv\Scripts\python scripts/demo_replay.py --delay 1.0
+    $env:PROHORI_API_KEY = "<value from .env>"
+    .\.venv\Scripts\python.exe scripts\demo_replay.py
     ```
 
 ---
@@ -76,7 +78,7 @@
 ## 5. Three-Copy Redundancy Rule (Mandatory for Stage)
 
 Once recorded, verify playback quality, and create **three independent copies**:
-1. **Copy 1 (Presentation Laptop Disk)**: `c:\diu\docs\backup\prohori_demo_backup.mp4`
+1. **Copy 1 (Presentation Laptop Disk)**: `docs/backup/prohori_demo_backup.mp4`
 2. **Copy 2 (USB Flash Drive)**: Plugged in and ready in your pocket or presentation clicker.
 3. **Copy 3 (Mobile Phone / Cloud Backup)**: Accessible via phone hotspot or cloud drive in case the presentation laptop fails entirely.
 

@@ -19,7 +19,7 @@ Prohori AI is an AI-native, bilingual (Bangla + English), self-hostable Security
    - **API Abuse Guard Reverse Proxy (Port 8082)**: Protective edge filter enforcing sliding-window rate limits (10 requests / 10s default), issuing progressive `HTTP 429` rate limit containment blocks, and managing an active in-memory denylist.
    - **Asset Discovery & Vulnerability Scanner (Port 8083)**: Scans allowlisted subnets for open services and matches discovered banners against NIST CVE records (e.g., OpenSSH Terrapin `CVE-2023-38606`). Strictly rejects non-allowlisted targets with `HTTP 403 Forbidden`.
 3. **Dual-Plane AI SOC Analyst Core**:
-   - **Plane 1 (Deterministic Offline RAG)**: Retrieval-augmented threat classification grounded against curated MITRE ATT&CK STIX 2.1 bundles and NIST CVE records. Measured steady-state latency: **32.03 ms median**.
+   - **Plane 1 (Deterministic Offline RAG)**: Retrieval-augmented threat classification grounded against curated MITRE ATT&CK / CVE / CWE records (`knowledge/data/curated_kb.py`, 31 records; no STIX runtime dependency). Measured steady-state latency: **32.03 ms median**.
    - **Plane 2 (Neural Generative LLM via Ollama Llama 3.2)**: Generates human-like threat explanations and interactive Q&A in plain English and native Bengali (বাংলা). Configured with strict JSON grammar failover and `keep_alive="60m"`.
 4. **Human-in-the-Loop (HITL) Containment Gate**:
    - Defensive countermeasure recommendations require explicit operator sign-off.
@@ -65,21 +65,21 @@ Following mentor evaluations and internal engineering audits, the following majo
 
 | Subsystem / Layer | Technology | Version | Purpose |
 |---|---|---|---|
-| **Runtime Environment** | Python | `3.13.15` / `3.11+` | Backend services, AI analyst agents, and defensive sensors |
+| **Runtime Environment** | Python | `3.11–3.13` | Backend services, AI analyst agents, and defensive sensors |
 | **Frontend Framework** | React | `19.3.1` | Operator console user interface |
-| **Frontend Build Tool** | Vite | `8.3.6` | Client-side bundler and development server |
+| **Frontend Build Tool** | Vite | `8.3.6` | Client-side bundler and development server (requires Node >=20.19) |
 | **Language (Web)** | TypeScript | `~7.0.2` | Static typing across React components |
-| **Web Styling** | Tailwind CSS / Lucide | `lucide-react 1.70.0` | Dark SOC theme, high-contrast badges, and tactical icons |
+| **Web Styling** | Custom 90/10 CSS Tokens / Lucide | `lucide-react 1.70.0` | Strict Navy/Cream/Coral CSS design tokens & tactical icons (no Tailwind runtime) |
 | **Web Typography** | Local WOFF2 | Custom Bundles | Hind Siliguri (Bengali), JetBrains Mono, Plus Jakarta Sans |
 | **Backend Framework** | FastAPI | `0.115.11` | Asynchronous REST endpoints, OpenAPI docs, and WebSocket stream |
-| **ASGI Web Server** | Uvicorn | `0.34.0` | High-performance async server running services across 4 ports |
+| **ASGI Web Server** | Uvicorn | `0.34.0` | High-performance async server running services across ports 8000/8081/8082/8083 |
 | **Database ORM** | SQLAlchemy | `2.0.38` | Asynchronous ORM supporting SQLite and PostgreSQL |
 | **Async SQLite Driver**| aiosqlite | `0.21.0` | Zero-configuration local database engine |
 | **Async Postgres Driver**| asyncpg | `0.30.0` | Production PostgreSQL driver supporting `pgvector` |
 | **Local LLM Engine** | Ollama | `0.5.12+` | Local neural LLM runtime executing `llama3.2:latest` (3B) |
 | **HTTP Client** | httpx | `0.28.1` | Inter-service sensor telemetry and LLM communication |
 | **Data Validation** | Pydantic | `2.10.6` | Strict event schema, triage, and audit validation |
-| **Testing Framework** | Pytest | `9.2.0` | 38 automated unit, sensor, security, and integration tests |
+| **Testing Framework** | Pytest & Vitest | `9.2.0` | 110+ backend tests + 6 frontend smoke tests |
 | **Python Linter** | Ruff | `0.17.4` | Code style enforcement and import ordering |
 
 ---
@@ -150,34 +150,21 @@ The repository has been updated through clean, conventional commits. All changes
 - Ollama (optional, for local neural LLM execution; offline deterministic engine runs with zero external tools)
 
 ### Step-by-Step Local Setup
+*(Recommended: run `.\start_all.bat` on Windows or `./start.sh` on Linux/macOS — do NOT copy `.env.example`, as its placeholder key fails closed on startup; launchers create `.env` with a fresh random `PROHORI_API_KEY` automatically.)*
+
 ```bash
 # 1. Clone repository and enter directory
 git clone https://github.com/rahat4528/prohori-ai.git
 cd prohori-ai
 
-# 2. Configure environment settings from template
-copy .env.example .env    # On Windows
-cp .env.example .env      # On Linux / macOS
+# 2. Launch complete stack (automatically builds .venv, runs npm ci, generates .env, starts all 5 services)
+.\start_all.bat          # Windows (recommended)
+./start.sh               # Linux / macOS
 
-# 3. Create and activate Python virtual environment
+# --- Or for manual developer setup ---
 python -m venv .venv
-.venv\Scripts\activate    # Windows
-source .venv/bin/activate # Linux / macOS
-
-# 4. Install backend dependencies
-pip install --upgrade pip
-pip install -r requirements.txt
-
-# 5. Install frontend dependencies and build assets
-cd web
-npm install
-npm run build
-cd ..
-
-# 6. Launch complete stack (Windows launcher)
-run_dev.bat
-# Or via PowerShell script:
-powershell -ExecutionPolicy Bypass -File scripts/run_all.ps1
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt -r requirements-dev.txt
+npm --prefix web ci
 ```
 
 ---
@@ -187,8 +174,13 @@ powershell -ExecutionPolicy Bypass -File scripts/run_all.ps1
 Open a PowerShell terminal from the project root with `.venv` active:
 
 ```powershell
-# 1. Run full unit and integration test suite (38 tests)
-.venv\Scripts\python -m pytest
+# 1. Run full unit and integration test suite (110+ backend tests + 6 Vitest tests)
+.\.venv\Scripts\python.exe -m pytest -v
+npm --prefix web test
+
+# 2. Run Python static linter & type checker
+.\.venv\Scripts\python.exe -m ruff check .
+.\.venv\Scripts\python.exe -m mypy .
 
 # 2. Run comprehensive 15-point end-to-end architectural test
 .venv\Scripts\python scripts/verify_e2e.py
@@ -214,9 +206,11 @@ cd web; npm audit; cd ..
 
 ## 8. Test Results: Passed & Failed Breakdown
 
+*(Historical archive note: the early Nov 2026 baseline table below recorded 43/50 pytest items; current suite exceeds 110 backend pytest tests + 6 Vitest tests — run `pytest -v` and `npm --prefix web test` for current live counts.)*
+
 | Test Command / Check | Total Items | Passed | Failed | Skipped | Status |
 |---|:---:|:---:|:---:|:---:|:---:|
-| `pytest` | 43 | **43** | 0 | 0 | **PASS (100%)** |
+| `pytest` (early snapshot) | 43 | **43** | 0 | 0 | **PASS (100%)** |
 | `scripts/verify_e2e.py` | 15 | **15** | 0 | 0 | **PASS (100%)** |
 | `scripts/test_all_endpoints.py` | 19 | **19** | 0 | 0 | **PASS (100%)** |
 | `ruff check .` | 102 files | **102** | 0 | 0 | **PASS (0 errors)** |

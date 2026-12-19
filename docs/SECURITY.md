@@ -73,6 +73,7 @@ Prohori enforces **fail-closed authentication** via `PROHORI_API_KEY` (constant-
   - `GET /sovereignty/status`, `POST /sovereignty/toggle`, `POST /demo/reset`
   - `WS /stream` (validated via `X-API-Key`, session cookie, `Sec-WebSocket-Protocol`, or `?api_key=` / `?token=`; closes with code `1008` on failure)
   - `POST /scan` and `GET /allowlist` on `sensors/discovery/`
+- **Key provisioning:** Launchers generate `.env` with a random `PROHORI_API_KEY` on first run (and replace any `CHANGE_ME...` placeholder unless `DEMO_MODE=true`). **Never copy `.env.example` to `.env`** — its `CHANGE_ME...` placeholders are public. Operators sign in by pasting the key from `.env` into **Operator Sign-In** (exchanged for the session cookie). Services bind `127.0.0.1` by default; LAN bind (`-Lan` / `--lan`) is opt-in for trusted networks only.
 - **Behavior & Default State:**
   - **If `PROHORI_API_KEY` is UNSET and `DEMO_MODE` is not `true`:** Event API and Discovery Sensor **refuse to start** (fail-closed).
   - **If `DEMO_MODE=true` is explicitly set:** Unauthenticated local demo access is allowed with a loud startup warning and visible UI banner.

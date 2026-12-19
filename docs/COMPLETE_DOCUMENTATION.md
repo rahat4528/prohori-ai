@@ -26,7 +26,7 @@ It combines:
 1. **Three Lightweight Defensive Sensors** running in lab environments to capture real-time attack traffic.
 2. **Central Event Ingestion Bus (FastAPI on Port 8000)** with mandatory PII and credential scrubbing.
 3. **Dual-Plane Reasoning Core**: Sub-50ms deterministic RAG triage + background deep neural LLM reasoning (Ollama Llama 3.2 on CPU, or cloud Gemini/Groq).
-4. **MITRE ATT&CK & CVE Grounding**: STIX 2.1 techniques (`T1110.001`, `T1499.002`, `T1595.002`) and NIST CVE records (`CVE-2023-38606`, `CVE-2023-44487`, `CVE-2023-46604`).
+4. **MITRE ATT&CK & CVE Grounding**: Curated offline knowledge base (`knowledge/data/curated_kb.py`, 31 records) covering MITRE ATT&CK technique IDs (`T1110.001`, `T1499.002`, `T1595.002`) and NIST CVE records (`CVE-2023-38606`, `CVE-2023-44487`, `CVE-2023-46604`) — no STIX bundle/library in runtime.
 5. **Human-in-the-Loop (HITL) Containment Gate**: AI recommends actions; humans approve before firewall rules are enacted.
 6. **Append-Only Immutable Audit Log**: Forensic tamper-evident record of all AI reasoning, citations, and operator approvals.
 7. **Strict 90/10 Design System**: Navy `#14213D` (60%), Cream `#F4EDE0` (30%), Coral `#FF6258` (10%) with 13.7:1 WCAG AAA contrast and zero external font egress.
@@ -93,16 +93,16 @@ It combines:
 - Built central PII & credential scrubbing engine redacting passwords, API keys, JWT tokens, Bearer tokens, and emails prior to storage or prompting.
 
 ### Phase 2: AI Intelligence Core & Grounded RAG Reasoning
-- Curated STIX 2.1 knowledge base bundling MITRE ATT&CK enterprise techniques (`T1110.001`, `T1499.002`, `T1595.002`) and NIST CVE records.
+- Curated 31-record knowledge base (`knowledge/data/curated_kb.py`) bundling MITRE ATT&CK enterprise technique entries (`T1110.001`, `T1499.002`, `T1595.002`), CWEs, and NIST CVE records (no STIX bundle/library in runtime).
 - Implemented Dual-Plane Reasoning:
-  - **Plane 1 (Deterministic Offline RAG)**: Sub-50ms rule-based classification over STIX documents.
+  - **Plane 1 (Deterministic Offline RAG)**: Sub-50ms rule-based classification grounded over curated KB records.
   - **Plane 2 (Local Neural LLM)**: Ollama Llama 3.2 on CPU (`127.0.0.1:11434`) with `keep_alive="60m"` weight pinning.
 - Built correlation engine aggregating events into attack campaigns (`incidents` table) and response advisor generating HITL containment actions.
 
 ### Phase 3: Benchmarking, Bottleneck Decoupling & Grounding Validation
 - **Bottleneck Identified**: Running 3B neural model synchronously in `POST /events` caused 70–110s latency per alert on standard CPU.
 - **Solution**: Decoupled ingestion pipeline. Immediate deterministic triage runs in **~32ms** (returning HTTP 201 Created and broadcasting `new_event`), while neural reasoning runs in a background task (`asyncio.create_task`) and emits `event_enriched`.
-- **Hallucination Prevention**: Implemented post-generation citation validator in `analyst/agents/triage.py` that verifies every cited ID against the STIX knowledge base, discarding unindexed references.
+- **Hallucination Prevention**: Implemented post-generation citation validator in `analyst/agents/triage.py` that verifies every cited ID against the curated knowledge base, discarding unindexed references.
 
 ### Phase 4: Frontend Redesign & Strict 90/10 Palette Enforcement
 - Simplified operator console to a clean 2-column layout designed for **5-second comprehension**.
@@ -126,13 +126,13 @@ It combines:
 - Diagnosed and fixed initial Render build issues:
   - Added `GET /` discovery endpoint in `api/app/main.py` for default health checks.
   - Added explicit `healthCheckPath: /healthz` in `render.yaml`.
-  - Pinned Python runtime to 3.13.1 via `.python-version`.
+  - Pinned Python runtime minor series to `3.13` via `.python-version` (supports Python `3.11–3.13`).
   - Explicitly invoked start command via `python -m uvicorn`.
 
 ### Phase 7: Local Reproduction & All-in-One Automation
-- Created automated Windows all-in-one launcher [`start_all.bat`](../start_all.bat) and [`scripts/run_all.ps1`](../scripts/run_all.ps1).
-- Handled Windows PowerShell `ExecutionPolicy` restrictions, ensuring clean execution on any Windows machine.
-- Authored step-by-step local testing guide [`docs/HOW_TO_TEST_LOCALLY.md`](HOW_TO_TEST_LOCALLY.md).
+- Created canonical all-in-one launchers [`start_all.bat`](../start_all.bat), [`run.ps1`](../run.ps1), and [`start.sh`](../start.sh).
+- Handled Windows PowerShell 5.1 `ExecutionPolicy` bypass, placeholder `.env` key auto-healing, Python 3.11–3.13 & Node >=20.19 checks, and fail-closed `PROHORI_API_KEY` propagation across all 5 services.
+- Authored Windows-first step-by-step clean PC testing guide [`docs/HOW_TO_TEST_LOCALLY.md`](HOW_TO_TEST_LOCALLY.md).
 
 ---
 
@@ -175,66 +175,64 @@ Simply double-click `start_all.bat` in File Explorer, or run in terminal:
 ---
 
 #### ⚡ Method B: Automated PowerShell Launcher (Windows)
-In PowerShell inside the `prohori-ai` folder:
+In PowerShell inside the `prohori-ai` folder (`.\start_all.bat` is preferred; or run `run.ps1` directly):
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/run_all.ps1
+powershell -ExecutionPolicy Bypass -File .\run.ps1
 ```
 
 ---
 
-#### 🛠️ Method C: Manual Startup (Terminal by Terminal)
+#### 🛠️ Method C: Manual Startup (Terminal by Terminal — 5 Services)
 
-If you prefer running each service manually, open 4 separate terminals:
+If you prefer running each service manually, open **5** separate terminals inside `prohori-ai`.
 
-> **Important Windows PowerShell Fix**: If you see `.venv\Scripts\Activate.ps1 cannot be loaded because running scripts is disabled on this system`, run this once:
-> ```powershell
-> Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-> ```
+> **Important Windows Notes**: Never copy `.env.example` directly (its placeholder key triggers fail-closed startup); run `.\start_all.bat` once to generate `.env`, or export `PROHORI_API_KEY` in every backend terminal before running Uvicorn.
 
 ##### One-time dependency setup (Terminal 1):
 ```powershell
-cd prohori-ai
+cd C:\prohori-ai
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-copy .env.example .env
-cd web
-npm install
-cd ..
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt -r requirements-dev.txt
+npm --prefix web ci
 ```
 
-##### Launching the 4 microservices:
+##### Launching the 5 microservices (`127.0.0.1` loopback; export `$env:PROHORI_API_KEY` from `.env` in each backend shell):
 - **Terminal 1: Event API & AI SOC Core (Port 8000)**
   ```powershell
-  cd prohori-ai
-  .\.venv\Scripts\Activate.ps1
+  $env:PROHORI_API_KEY = (Get-Content .env | Where-Object { $_ -match '^PROHORI_API_KEY=' }) -replace '^PROHORI_API_KEY=', ''
   $env:PYTHONPATH="api;."
-  python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+  .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
   ```
 
 - **Terminal 2: Deception Honeypot Sensor (Port 8081)**
   ```powershell
-  cd prohori-ai
-  .\.venv\Scripts\Activate.ps1
+  $env:PROHORI_API_KEY = (Get-Content .env | Where-Object { $_ -match '^PROHORI_API_KEY=' }) -replace '^PROHORI_API_KEY=', ''
   $env:PYTHONPATH="api;."
-  python -m uvicorn sensors.deception.main:app --host 127.0.0.1 --port 8081 --reload
+  $env:EVENT_API_URL="http://127.0.0.1:8000"
+  .\.venv\Scripts\python.exe -m uvicorn sensors.deception.main:app --host 127.0.0.1 --port 8081 --reload
   ```
 
 - **Terminal 3: API Abuse Guard Rate Limiter (Port 8082)**
   ```powershell
-  cd prohori-ai
-  .\.venv\Scripts\Activate.ps1
+  $env:PROHORI_API_KEY = (Get-Content .env | Where-Object { $_ -match '^PROHORI_API_KEY=' }) -replace '^PROHORI_API_KEY=', ''
   $env:PYTHONPATH="api;."
   $env:UPSTREAM_URL="http://127.0.0.1:8000"
   $env:EVENT_API_URL="http://127.0.0.1:8000"
-  python -m uvicorn sensors.ratelimiter.main:app --host 127.0.0.1 --port 8082 --reload
+  .\.venv\Scripts\python.exe -m uvicorn sensors.ratelimiter.main:app --host 127.0.0.1 --port 8082 --reload
   ```
 
-- **Terminal 4: React Operator Console (Port 3000)**
+- **Terminal 4: Asset Discovery Sensor (Port 8083)**
   ```powershell
-  cd prohori-ai\web
-  npm run dev
+  $env:PROHORI_API_KEY = (Get-Content .env | Where-Object { $_ -match '^PROHORI_API_KEY=' }) -replace '^PROHORI_API_KEY=', ''
+  $env:PYTHONPATH="api;."
+  $env:EVENT_API_URL="http://127.0.0.1:8000"
+  .\.venv\Scripts\python.exe -m uvicorn sensors.discovery.main:app --host 127.0.0.1 --port 8083 --reload
+  ```
+
+- **Terminal 5: React Operator Console (Port 3000)**
+  ```powershell
+  npm --prefix web run dev -- --host 127.0.0.1 --port 3000
   ```
 
 ---
@@ -244,32 +242,21 @@ cd ..
 ### 4.1 Automated Test Execution
 
 ```bash
-# 1. Run full Pytest suite (50 passed):
-pytest api/tests sensors/deception/tests sensors/ratelimiter/tests analyst/tests sensors/discovery/tests -v
+# 1. Run full Pytest suite (110+ backend tests) & Vitest (6 frontend smoke tests):
+pytest -v
+npm --prefix web test
 
-# 2. Run 15-Point End-to-End Architectural Verification:
-python scripts/verify_e2e.py
-
-# 3. Run Static Palette Compliance Linter:
+# 2. Run static analysis & palette linter:
+ruff check .
+mypy .
 python scripts/check_palette.py
 
-# 4. Run Frontend TypeScript Compilation & Production Build:
-cd web && npm run build
+# 3. Run Frontend Linter & Production Build:
+npm --prefix web run lint
+npm --prefix web run build
 ```
 
-**Verified Test Results**:
-```
-api/tests/test_api.py ...........                                         [ 22%]
-api/tests/test_auth.py ..                                                 [ 26%]
-api/tests/test_devices.py .                                               [ 28%]
-sensors/deception/tests/test_deception.py .....                          [ 38%]
-sensors/ratelimiter/tests/test_ratelimiter.py ......                      [ 50%]
-analyst/tests/test_analyst.py ..............                              [ 78%]
-sensors/discovery/tests/test_discovery.py ......                          [ 90%]
-analyst/tests/test_intent_matcher.py .....                                [100%]
-
-50 passed in 38.90s (100% pass rate)
-```
+*(Historical Phase-7 snapshot in git archive recorded 50 pytest checks passing in 38.90s prior to subsequent security & portability expansions to 110+ backend tests + 6 Vitest smoke tests.)*
 
 ### 4.2 Interactive Attack Simulation Scripts
 
@@ -334,10 +321,11 @@ Orchestrates 6 isolated containers:
 | `POST` | `/analyst/ask/stream` | Real-time Server-Sent Events (SSE) streaming reasoning tokens |
 | `GET` | `/analyst/incidents` | Query correlated attack campaigns and lifecycle states |
 | `PATCH`| `/analyst/incidents/{id}/status` | Update incident lifecycle (`ACTIVE` &rarr; `CONTAINED` &rarr; `RESOLVED`) |
-| `GET` | `/knowledge/{doc_id}` | Retrieve STIX 2.1 MITRE technique or NIST CVE vulnerability card |
-| `GET` | `/analyst/knowledge/{doc_id}` | Contextual knowledge retrieval for operator research |
+| `GET` | `/analyst/knowledge/{doc_id}` | Retrieve MITRE ATT&CK / CVE / CWE record from the curated 31-document offline KB |
 | `POST` | `/audit/approve` | Human-in-the-Loop containment approval and active firewall blocking |
-| `GET` | `/audit` | Inspect immutable append-only audit trail entries |
+| `GET` | `/audit` | Inspect append-only SHA-256 hash-chained audit trail entries |
+| `GET` | `/audit/verify` | Verify SHA-256 hash-chain continuity across audit entries |
+| `GET` | `/audit/handover` | Generate offline EN/BN shift handover report (`?hours=12&lang=en\|bn`) |
 | `GET` | `/sovereignty/status` | Query current data sovereignty mode (`BANGLADESH_ON_PREM_ONLY`) |
 | `POST` | `/sovereignty/toggle` | Toggle sovereignty mode between on-premises and cloud-hybrid |
 | `POST` | `/demo/reset` | Clean demo state and reseed standard forensic attack telemetry |

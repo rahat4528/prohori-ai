@@ -6,9 +6,9 @@
 **Target Duration**: [FILL: minutes] (Official pitch slot length)  
 **Repository**: [https://github.com/rahat4528/prohori-ai](https://github.com/rahat4528/prohori-ai)  
 **Companion Artifacts**:
-- Visual Deck: [`docs/Prohori_AI_Pitch_Deck.pptx`](file:///c:/diu/docs/Prohori_AI_Pitch_Deck.pptx)
-- Judge Q&A Defense Guide: [`docs/JUDGE_QA.md`](file:///c:/diu/docs/JUDGE_QA.md)
-- Video Replay Script & Checklist: [`docs/DEMO_VIDEO_SCRIPT.md`](file:///c:/diu/docs/DEMO_VIDEO_SCRIPT.md)
+- Visual Deck: [`docs/Prohori_AI_Pitch_Deck.pptx`](Prohori_AI_Pitch_Deck.pptx)
+- Judge Q&A Defense Guide: [`docs/JUDGE_QA.md`](JUDGE_QA.md)
+- Video Replay Script & Checklist: [`docs/DEMO_VIDEO_SCRIPT.md`](DEMO_VIDEO_SCRIPT.md)
 
 ---
 
@@ -128,7 +128,7 @@
   - Direct local domain experience
   - Production-tested hackathon delivery
 - **Speaker Script (2:25 - 2:40)**:
-  > "We are Team Orionids, a focused team of builders combining full-stack engineering, cybersecurity domain experience, and AI systems development. We built Prohori specifically to address the security deficit in emerging markets, delivering a battle-tested prototype backed by 38 passing automated tests, 32-millisecond steady-state offline triage latency, verified on-premises neural LLM reasoning, and production-ready microservice packaging."
+  > "We are Team Orionids, a focused team of builders combining full-stack engineering, cybersecurity domain experience, and AI systems development. We built Prohori specifically to address the security deficit in emerging markets, delivering a tested prototype backed by 110+ automated backend and frontend tests, 32-millisecond steady-state offline triage latency, verified on-premises neural LLM reasoning, and production-ready microservice packaging."
 
 ---
 
@@ -227,7 +227,7 @@ Prohori AI was conceptualized and built independently by **Team Orionids** for t
 
 | Foundation Area | Guidance Framework | Architectural Principle Enforced | Status in Code |
 |---|---|---|---|
-| **Threat Classification** | MITRE ATT&CK v15 (Enterprise) | Every triage verdict maps to explicit STIX technique IDs (`T1110.001`, `T1595.002`, `T1499.002`) | ✅ Grounded |
+| **Threat Classification** | MITRE ATT&CK v15 (Enterprise) | Every triage verdict maps to curated MITRE ATT&CK technique IDs (`T1110.001`, `T1595.002`, `T1499.002`) | ✅ Grounded |
 | **Vulnerability Scoring** | NIST NVD CVE & CVSS v3.1 | Asset discovery correlates banners against verified CVE records (`CVE-2023-38606`) | ✅ Verified |
 | **Data Sovereignty** | Bangladesh National Cyber Security Act & NIST CSF 2.0 | Dual-mode: Local offline mode guarantees zero packet egress; cloud mode (Gemini) is explicitly opt-in | ✅ Enforced |
 | **Human-in-the-Loop** | Responsible AI Principles | The AI analyst *recommends* containment; human operator approval is mandatory before any firewall action | ✅ Enforced |
@@ -276,4 +276,4 @@ All team members are undergraduate engineers from **Team Orionids**, **Departmen
 - **Target Audience**:
   - Community: Universities, tech startups, individual developers, open-source researchers.
   - Enterprise Hypothesis: RMG exporters, mid-market banks, healthcare clinics, municipal agencies.
-- **Repository QR Code**: [`docs/assets/repo_qr_code.png`](file:///c:/diu/docs/assets/repo_qr_code.png)
+- **Repository QR Code**: [`docs/assets/repo_qr_code.png`](assets/repo_qr_code.png)

@@ -35,9 +35,9 @@ Prohori AI is engineered as a **modular, defense-in-depth cybersecurity platform
                                         ▼               ▼
                  ┌──────────────────────────────┐  ┌──────────────────────────────┐
                  │    Database Storage Layer    │  │   Operator Console (Web)     │
-                 │  • SQLite: prohori.db        │  │  • React 19 + Vite + Tailwind│
-                 │  • Postgres (pgvector-ready) │  │  • 100% Offline Local Fonts │
-                 │  • Cloud: Supabase / Neon    │  │  • Simplified 2-Column UI    │
+                 │  • SQLite: data/prohori.db   │  │  • React 19 + Vite + Custom  │
+                 │  • Postgres (pgvector-ready) │  │    90/10 CSS Tokens          │
+                 │  • Cloud: Supabase / Neon    │  │  • 100% Offline Local Fonts  │
                  └──────────────────────────────┘  │         [Port 3000]          │
                                                    └──────────────────────────────┘
                                         │
@@ -60,16 +60,16 @@ Every service, its runtime environment, port assignment, live endpoint, and heal
 
 | Subsystem / Service | Tech Stack | Deployment Platform | Port / Protocol | Local / Live URL | Healthcheck / Status Endpoint | Operational Role |
 |---|---|---|---|---|---|---|
-| **Operator Console** | React 19, TypeScript, Vite, Tailwind | Local Host / Vercel | 3000 (HTTP) / HTTPS | [http://localhost:3000](http://localhost:3000) &bull; [https://prohori-ai.vercel.app](https://prohori-ai.vercel.app) | Root DOM render (HTTP 200) | Simplified 2-column tactical SOC console for operator triage, HITL approvals, and bilingual reasoning. |
-| **Event API & AI Core** | Python 3.13, FastAPI, Uvicorn, Pydantic | Local Host / Render | `8000` (HTTP/WS) | [http://127.0.0.1:8000](http://127.0.0.1:8000) | `http://127.0.0.1:8000/healthz` | Core telemetry ingestion bus, secret scrubbing, fast deterministic triage, and incident correlation. |
-| **Interactive API Docs** | Swagger UI (OpenAPI 3.1) | FastAPI built-in | `8000` (HTTP) | [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) | `http://127.0.0.1:8000/docs` | Interactive API sandbox for exploring and testing all 18 backend REST endpoints. |
+| **Operator Console** | React 19, TypeScript, Vite, Custom 90/10 CSS Tokens | Local Host / Vercel | 3000 (HTTP) / HTTPS | [http://127.0.0.1:3000](http://127.0.0.1:3000) &bull; [https://prohori-ai.vercel.app](https://prohori-ai.vercel.app) | Root DOM render (HTTP 200) | Simplified 2-column tactical SOC console for operator triage, HITL approvals, and bilingual reasoning. |
+| **Event API & AI Core** | Python 3.11–3.13, FastAPI, Uvicorn, Pydantic | Local Host / Render | `8000` (HTTP/WS) | [http://127.0.0.1:8000](http://127.0.0.1:8000) | `http://127.0.0.1:8000/healthz` | Core telemetry ingestion bus, secret scrubbing, fast deterministic triage, and incident correlation. |
+| **Interactive API Docs** | Swagger UI (OpenAPI 3.1) | FastAPI built-in | `8000` (HTTP) | [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs) | `http://127.0.0.1:8000/docs` | Interactive API sandbox for exploring and testing all backend REST endpoints. |
 | **ReDoc API Reference** | ReDoc | FastAPI built-in | `8000` (HTTP) | [http://127.0.0.1:8000/redoc](http://127.0.0.1:8000/redoc) | `http://127.0.0.1:8000/redoc` | Clean, printable technical reference documentation for the OpenAPI specification. |
-| **Live Telemetry Stream** | Native WebSocket | FastAPI WebSocket | `8000` (WS) | `ws://127.0.0.1:8000/stream` | Connection handshake (`101 Switching Protocols`) | Real-time push stream broadcasting `new_event`, `event_enriched`, and `incident_updated` frames. |
-| **Deception Honeypot** | Python, FastAPI, Decoy Engine | Local Host / Render | `8081` (HTTP) | [http://127.0.0.1:8081](http://127.0.0.1:8081) | [http://127.0.0.1:8081](http://127.0.0.1:8081) (`HTTP 200`) | Simulates vulnerable services; captures unauthorized recon probes (`/.env`) and login attacks (`/auth/login`). |
-| **API Abuse Guard** | Python, FastAPI, httpx, Starlette | Local Host / Docker | `8082` (HTTP) | [http://127.0.0.1:8082](http://127.0.0.1:8082) | `http://127.0.0.1:8082/guard/status` | Defensive reverse proxy enforcing progressive token-bucket rate limits and automated IP containment blocks. |
-| **Discovery Scanner** | Python, FastAPI, Socket, CIDR Guard | Local Host / Docker | `8083` (HTTP) | [http://127.0.0.1:8083](http://127.0.0.1:8083) | `http://127.0.0.1:8083/allowlist` | Scans internal networks for exposed CVEs; strictly enforces allowlisted subnets with HTTP 403 on violations. |
-| **Local LLM Daemon** | Ollama, Llama 3.2 (3B) | Local Host (Native) | `11434` (HTTP) | [http://127.0.0.1:11434](http://127.0.0.1:11434) | `http://127.0.0.1:11434/api/tags` | Sovereign neural LLM execution. 100% on-premises; zero cloud network egress; keeps weights pinned via `keep_alive="60m"`. |
-| **Database Storage** | SQLite (`prohori.db`) / PostgreSQL | Local / Cloud | `5432` / File | `sqlite+aiosqlite:///prohori.db` | Verified via `/healthz` (`db: connected`) | Persistent storage for events (256 rows), incidents (25 rows), audit logs (310 rows), and MITRE knowledge embeddings. |
+| **Live Telemetry Stream** | Native WebSocket | FastAPI WebSocket | `8000` (WS) | `ws://127.0.0.1:8000/stream` | Connection handshake (`101 Switching Protocols`) | Authenticated push stream broadcasting `new_event`, `event_enriched`, and `incident_updated` frames. |
+| **Deception Honeypot** | Python, FastAPI, Decoy Engine | Local Host / Render | `8081` (HTTP) | [http://127.0.0.1:8081](http://127.0.0.1:8081) | [http://127.0.0.1:8081/healthz](http://127.0.0.1:8081/healthz) (`HTTP 200`) | Simulates vulnerable services; captures recon probes (`/.env`, `/admin`, `/phpmyadmin`) and login traps (`/login`, `/wp-login.php`, `/api/login`). |
+| **API Abuse Guard** | Python, FastAPI, httpx, Starlette | Local Host / Docker | `8082` (HTTP) | [http://127.0.0.1:8082](http://127.0.0.1:8082) | `http://127.0.0.1:8082/guard/status` | Defensive reverse proxy enforcing progressive token-bucket rate limits and active IP containment blocks. |
+| **Discovery Scanner** | Python, FastAPI, Socket, CIDR Guard | Local Host / Docker | `8083` (HTTP) | [http://127.0.0.1:8083](http://127.0.0.1:8083) | `http://127.0.0.1:8083/healthz` | Scans allowlisted subnets (`127.0.0.0/8` default) for exposed services; fail-closed auth and HTTP 403 on off-list targets. |
+| **Local LLM Daemon** | Ollama, Llama 3.2 (3B) | Local Host (Native) | `11434` (HTTP) | [http://127.0.0.1:11434](http://127.0.0.1:11434) | `http://127.0.0.1:11434/api/tags` | Sovereign neural LLM execution. Zero cloud network egress when local; keeps weights pinned via `keep_alive="60m"`. |
+| **Database Storage** | SQLite (`data/prohori.db`) / PostgreSQL | Local / Cloud | `5432` / File | `sqlite+aiosqlite:///data/prohori.db` | Verified via `/healthz` (`db: connected`) | Persistent storage for events, correlated incidents, and SHA-256 hash-chained audit logs. |
 
 ---
 
@@ -81,9 +81,9 @@ Prohori AI utilizes SQLAlchemy 2.0 with asynchronous drivers (`aiosqlite` and `a
    - URI: `sqlite+aiosqlite:///prohori.db`
    - Zero-configuration, zero-dependency embedded database ideal for hackathon evaluation, local development, and air-gapped demo runs.
    - Pre-seeded with 256 realistic security events, 25 multi-stage incidents, and 310 append-only audit entries.
-2. **Enterprise Production Engine (PostgreSQL 16 + pgvector-ready)**:
-   - URI: `postgresql+asyncpg://postgres:postgres@localhost:5432/prohori`
-   - Supports PostgreSQL schema and pgvector extension for dense vector similarity search over MITRE ATT&CK STIX documents and CVE embeddings. Active local retrieval defaults to deterministic in-memory token-overlap (Jaccard) with technique-ID boosting; pgvector is planned for enterprise deployments.
+2. **Enterprise Production Engine (PostgreSQL 16 — pgvector-ready roadmap)**:
+   - URI: `postgresql+asyncpg://[USER]:[PASSWORD]@localhost:5432/prohori`
+   - Supports PostgreSQL schema with `pgvector` extension planned for future dense vector similarity search. Active local retrieval uses deterministic keyword token-overlap with technique-ID boosting over the 31 curated records in `knowledge/data/curated_kb.py` (no STIX bundle/library in runtime).
 3. **Automatic Fallback Mechanics**:
    - On server startup (`init_db()`), the API attempts to connect to the configured PostgreSQL instance.
    - If PostgreSQL is unreachable or connection is refused, the database subsystem **automatically falls back to local SQLite** (`prohori.db`) without throwing fatal runtime exceptions.
@@ -101,8 +101,8 @@ Teammates wishing to connect a managed cloud PostgreSQL instance can set `DATABA
 |---|---|---|---|
 | `events` | `EventRecord` | `id` (UUID / CHAR(36)) | Ingested security alerts, scrubbed details (`CompatibleJSON`), AI severity triage, MITRE citations, and `llm_enriched` flag. Indexed on `(source, severity)` and `(ts, severity)`. |
 | `incidents` | `IncidentRecord` | `id` (UUID / CHAR(36)) | Correlated attack campaigns. Columns: `incident_id` (e.g. `INC-2026-0001`), `source_ip`, `severity`, `status` (`ACTIVE`, `CONTAINED`, `RESOLVED`), `event_count`, `summary_en`, `summary_bn`, `event_ids`. |
-| `audit_logs` | `AuditRecordModel` | `id` (UUID / CHAR(36)) | Append-only immutable audit trail. Records `ts`, `action_type`, `actor`, `model_used`, `citations`, `verdict`, `human_approved`, and `operator_id`. Indexed on `(ts, action_type)`. |
-| `knowledge_docs` | Vector / Relational | `id` (String) | Pre-seeded STIX 2.1 MITRE ATT&CK techniques (e.g. `T1110.001`, `T1499.002`, `T1595.002`) and NIST CVE records (`CVE-2023-38606`, `CVE-2023-44487`, `CVE-2023-46604`). |
+| `audit_logs` | `AuditRecordModel` | `id` (UUID / CHAR(36)) | Append-only SHA-256 hash-chained audit trail (`prev_hash`, `row_hash`, `ts`, `action_type`, `actor`, `model_used`, `citations`, `verdict`, `human_approved`, `operator_id`). Verified via `GET /audit/verify`. |
+| `knowledge/data/curated_kb.py` | Curated In-Memory KB | `id` (String) | Curated 31-document offline knowledge base (16 MITRE ATT&CK techniques, 8 CVEs, 7 CWEs) grounded at triage time. |
 
 ---
 
@@ -121,52 +121,44 @@ This is the verified, zero-cloud baseline used for hackathon evaluation and air-
    powershell -ExecutionPolicy Bypass -File .\run.ps1
    ```
 
-3. **Home Wi-Fi / Local Network (LAN) Multi-Device Access**:
-   All services bind to `0.0.0.0` by default. To access the platform from any phone, tablet, or laptop on the same local Wi-Fi:
-   - Identify server Wi-Fi IP: `ipconfig` (e.g. `192.168.0.198`).
-   - Allow ports in Windows Firewall (Admin):
-     ```powershell
-     New-NetFirewallRule -DisplayName "Prohori AI SOC" -Direction Inbound -LocalPort 3000,8000,8081,8082 -Protocol TCP -Action Allow
-     ```
-   - Connect from any device browser on the Wi-Fi at `http://<SERVER-IP>:3000` (e.g. `http://192.168.0.198:3000`).
+3. **Optional Local Network (LAN) Multi-Device Access (Trusted Networks Only)**:
+   By default all services bind safely to `127.0.0.1` (loopback). To share across phones/laptops on a trusted local Wi-Fi, launch with `.\run.ps1 -Lan` (or `./start.sh --lan`) and allow **Private networks** (ports `3000,8000,8081,8082,8083`) in Windows Firewall.
 
-#### Linux / macOS / Manual Terminal Launch
-Open 4 terminal windows:
+#### Manual Terminal Launch (5 Services — Windows / Linux / macOS)
+Run from the repository root (first export `PROHORI_API_KEY` from `.env`, e.g. `$env:PROHORI_API_KEY = (Get-Content .env | Where-Object { $_ -match '^PROHORI_API_KEY=' }) -replace '^PROHORI_API_KEY=', ''` on PowerShell or `set -a; source .env; set +a` on bash):
 ```bash
 # Terminal 1: Event API & AI Core
-cd c:\diu
-source .venv/bin/activate  # (or .venv\Scripts\activate on Windows)
-export PYTHONPATH="api:."
+export PYTHONPATH="api:."   # PowerShell: $env:PYTHONPATH="api;."
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 
 # Terminal 2: Deception Honeypot Sensor
-cd c:\diu
-source .venv/bin/activate
 export PYTHONPATH="api:."
 python -m uvicorn sensors.deception.main:app --host 127.0.0.1 --port 8081
 
 # Terminal 3: API Abuse Guard & Rate Limiter
-cd c:\diu
-source .venv/bin/activate
 export PYTHONPATH="api:."
 export UPSTREAM_URL="http://127.0.0.1:8000"
 export EVENT_API_URL="http://127.0.0.1:8000"
 python -m uvicorn sensors.ratelimiter.main:app --host 127.0.0.1 --port 8082
 
-# Terminal 4: React Operator Console
-cd c:\diu\web
-npm run dev
+# Terminal 4: Asset Discovery Sensor
+export PYTHONPATH="api:."
+export EVENT_API_URL="http://127.0.0.1:8000"
+python -m uvicorn sensors.discovery.main:app --host 127.0.0.1 --port 8083
+
+# Terminal 5: React Operator Console
+npm --prefix web run dev -- --host 127.0.0.1 --port 3000
 ```
 
 ---
 
 ### Model B: Multi-Container Docker Deployment (`infra/docker-compose.yml`)
 
-The repository includes a production multi-container Docker specification orchestrating 6 isolated services:
+The repository includes a production multi-container Docker specification orchestrating 6 isolated services (always pass `--env-file .env` when running from the repository root):
 
 ```bash
-# From repository root
-docker compose -f infra/docker-compose.yml up --build -d
+# From repository root (ensure .env exists with PROHORI_API_KEY and POSTGRES_PASSWORD)
+docker compose -f infra/docker-compose.yml --env-file .env up --build -d
 ```
 
 Containers provisioned:
@@ -193,7 +185,7 @@ Prohori AI's cloud backend infrastructure is declared declaratively via an Infra
 - **Hosting Platform**: **Render** (Cloud Application Platform, Free Tier Linux container, Python 3.13 runtime, Uvicorn ASGI server).
 - **Blueprint Instance ID**: `exs-dbrh0kec6qcc73dstli0`
 - **Render Blueprint Management Console**: [https://dashboard.render.com/blueprints/exs-dbrh0kec6qcc73dstli0](https://dashboard.render.com/blueprints/exs-dbrh0kec6qcc73dstli0)
-- **Local Sovereign Backend (On-Premises)**: `http://127.0.0.1:8000` (Certified 100% operational; 43/43 tests passing)
+- **Local Sovereign Backend (On-Premises)**: `http://127.0.0.1:8000` (Verified locally; 110+ backend pytest tests & 6 Vitest tests)
 - **Production Frontend Console**: [https://prohori-ai.vercel.app](https://prohori-ai.vercel.app) (Certified live on Vercel)
 
 ##### Deployed Services in Blueprint `exs-dbrh0kec6qcc73dstli0`:
@@ -263,7 +255,7 @@ export PYTHONPATH="api:."
 source .venv/bin/activate
 uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 
-# 3. Execute Complete Backend Test Suite (All 43 Tests)
+# 3. Execute Complete Backend Test Suite
 python -m pytest
 
 # 4. Execute End-to-End Architectural Verification (15/15 Checks)
@@ -302,13 +294,12 @@ For teammates joining the project, follow this exact checklist to establish a pr
 
 ```mermaid
 flowchart TD
-    A["Clone Repository"] --> B["Create .env from .env.example"]
-    B --> C["Setup Python 3.11+ Virtualenv"]
-    C --> D["Install pip dependencies"]
-    D --> E["Install web npm packages"]
-    E --> F["Launch Stack via run_dev.bat"]
-    F --> G["Run scripts/verify_e2e.py (15/15 Pass)"]
-    G --> H["Ready for Development"]
+    A["Clone Repository"] --> B["Run start_all.bat / start.sh"]
+    B --> C["Auto-checks Python 3.11-3.13 & Node >=20.19"]
+    C --> D["Generates/Heals .env & installs pip/npm"]
+    D --> E["Polls all 5 Services Ready on 127.0.0.1"]
+    E --> F["Sign in at 127.0.0.1:3000 with PROHORI_API_KEY"]
+    F --> G["Run pytest / npm test"]
 ```
 
 ### Step 1: Clone & Branch Hygiene
@@ -318,48 +309,37 @@ cd prohori-ai
 git checkout main
 ```
 
-### Step 2: Environment Configuration
-Copy the documented template:
-```bash
-# Windows
-copy .env.example .env
-# Linux / macOS
-cp .env.example .env
-```
-*(The default `.env` is pre-configured for local offline mode. No API keys are required to run.)*
+### Step 2: Environment Configuration (Do NOT copy `.env.example`)
+Run `.\start_all.bat` (Windows) or `./start.sh` (Linux/macOS) once so the launcher creates `.env` with freshly generated random secrets (`PROHORI_API_KEY` and `POSTGRES_PASSWORD`) — copying `.env.example` leaves placeholder secrets that fail closed on startup.
 
-### Step 3: Backend Python Environment
+### Step 3: Backend Python Environment (if installing manually)
 ```bash
 python -m venv .venv
-# Activate:
-.venv\Scripts\activate      # Windows PowerShell / CMD
-source .venv/bin/activate   # Linux / macOS
-
-pip install --upgrade pip
-pip install -r requirements.txt
+# Windows: .\.venv\Scripts\python.exe -m pip install -r requirements.txt -r requirements-dev.txt
+# Linux / macOS: .venv/bin/python -m pip install -r requirements.txt -r requirements-dev.txt
 ```
 
 ### Step 4: Frontend Dependencies
 ```bash
-cd web
-npm install
-npm run build
-cd ..
+npm --prefix web ci
+npm --prefix web run build
 ```
 
 ### Step 5: Verification & Quality Gate
 Run the verification suites before making any commit:
 ```bash
-# 1. Python Unit & Integration Tests (38 tests)
+# 1. Python Unit & Integration Tests (110+ tests) + Vitest (6 tests)
 pytest
+npm --prefix web test
 
-# 2. Python Linter
+# 2. Python Linter & Type Checker
 ruff check .
+mypy .
 
 # 3. Web Console Linter & Build
 cd web; npx oxlint; npm run build; cd ..
 
-# 4. End-to-End System Verification (15 checks across all ports)
+# 4. End-to-End System Verification (live stack)
 python scripts/verify_e2e.py
 ```
 

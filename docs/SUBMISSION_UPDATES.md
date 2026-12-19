@@ -41,7 +41,7 @@ Following a strict mentor review, Prohori AI underwent a comprehensive engineeri
 
 ### A. Pytest Suite Execution
 - **Command**: `.venv\Scripts\python -m pytest`
-- **Result**: `50 passed in 38.90s` (100% pass rate)
+- **Result**: `50 passed in 38.90s` *(Nov 9 historical snapshot; expanded to 110+ backend tests + 6 Vitest tests after P0–P3 hardening)*
 - **Coverage**:
   - `api/tests/`: Event ingestion, PII redaction, schema validation, rate limit middleware, opt-in header auth, JSON-grammar failover, grounding validation, and decoupled background LLM upgrading
   - `sensors/deception/tests/`: Simulated honeypot traps, isolated response generation, telemetry streaming
@@ -87,22 +87,22 @@ Following a strict mentor review, Prohori AI underwent a comprehensive engineeri
 
 | File Path | Status | Purpose |
 |---|---|---|
-| [`README.md`](file:///c:/diu/README.md) | Modified | Added submission index, fixed Part B claims, added benchmark data & local DB instructions |
-| [`.gitignore`](file:///c:/diu/.gitignore) | Modified | Added video exclusion rules (`*.mp4`, `*.mov`, `*.webm`) to prevent large binary git commits |
-| [`api/app/database.py`](file:///c:/diu/api/app/database.py) | Modified | Added automatic graceful fallback to local SQLite when PostgreSQL is offline |
-| [`scripts/benchmark_latency.py`](file:///c:/diu/scripts/benchmark_latency.py) | Created | Empirical 20-alert latency benchmark script with hardware specs and percentiles |
-| [`scripts/generate_pitch_deck.py`](file:///c:/diu/scripts/generate_pitch_deck.py) | Created | Python automation script to generate the official 16:9 widescreen PowerPoint deck |
-| [`docs/assets/repo_qr_code.png`](file:///c:/diu/docs/assets/repo_qr_code.png) | Created | High-contrast QR code image for deck and poster displays |
-| [`docs/Prohori_AI_Pitch_Deck.pptx`](file:///c:/diu/docs/Prohori_AI_Pitch_Deck.pptx) | Created | Official 8-slide presentation file with dark SOC styling, notes, and QR code |
-| [`docs/PITCH_DECK.md`](file:///c:/diu/docs/PITCH_DECK.md) | Modified | Rewritten to exact 8-slide format (< 15 words body text), rehearsal log, stage plan & mentor guide |
-| [`docs/DEMO_VIDEO_SCRIPT.md`](file:///c:/diu/docs/DEMO_VIDEO_SCRIPT.md) | Modified | Restructured to 90% AI core focus (20s on sensors) + 75s backup recording protocol |
-| [`docs/JUDGE_QA.md`](file:///c:/diu/docs/JUDGE_QA.md) | Created | Comprehensive, grounded answers to 8 tough judge questions |
-| [`docs/LINKEDIN_POST.md`](file:///c:/diu/docs/LINKEDIN_POST.md) | Created | Draft LinkedIn submission post, asset checklist, retrospective story & Discord messages |
-| [`docs/DESIGN_SYSTEM.md`](file:///c:/diu/docs/DESIGN_SYSTEM.md) | Created | Strict 90/10 design system specification, WCAG contrast audits, token mapping & semantic shapes |
-| [`scripts/check_palette.py`](file:///c:/diu/scripts/check_palette.py) | Created | Static source code palette linter enforcing zero unauthorized colors |
-| [`scripts/check_runtime_palette.py`](file:///c:/diu/scripts/check_runtime_palette.py) | Created | Playwright runtime computed-style DOM inspector across all rendered elements |
-| [`scripts/measure_pixel_share.py`](file:///c:/diu/scripts/measure_pixel_share.py) | Created | Exact pixel-share measurement script evaluating Navy, Cream, and Coral screen distribution |
-| [`docs/SUBMISSION_UPDATES.md`](file:///c:/diu/docs/SUBMISSION_UPDATES.md) | Created | This complete audit and verification report |
+| [`README.md`](../README.md) | Modified | Added submission index, fixed Part B claims, added benchmark data & local DB instructions |
+| [`.gitignore`](../.gitignore) | Modified | Added video exclusion rules (`*.mp4`, `*.mov`, `*.webm`) to prevent large binary git commits |
+| [`api/app/database.py`](../api/app/database.py) | Modified | Added automatic graceful fallback to local SQLite when PostgreSQL is offline |
+| [`scripts/benchmark_latency.py`](../scripts/benchmark_latency.py) | Created | Empirical 20-alert latency benchmark script with hardware specs and percentiles |
+| [`scripts/generate_pitch_deck.py`](../scripts/generate_pitch_deck.py) | Created | Python automation script to generate the official 16:9 widescreen PowerPoint deck |
+| [`docs/assets/repo_qr_code.png`](assets/repo_qr_code.png) | Created | High-contrast QR code image for deck and poster displays |
+| [`docs/Prohori_AI_Pitch_Deck.pptx`](Prohori_AI_Pitch_Deck.pptx) | Created | Official 8-slide presentation file with dark SOC styling, notes, and QR code |
+| [`docs/PITCH_DECK.md`](PITCH_DECK.md) | Modified | Rewritten to exact 8-slide format (< 15 words body text), rehearsal log, stage plan & mentor guide |
+| [`docs/DEMO_VIDEO_SCRIPT.md`](DEMO_VIDEO_SCRIPT.md) | Modified | Restructured to 90% AI core focus (20s on sensors) + 75s backup recording protocol |
+| [`docs/JUDGE_QA.md`](JUDGE_QA.md) | Created | Comprehensive, grounded answers to 8 tough judge questions |
+| [`docs/LINKEDIN_POST.md`](LINKEDIN_POST.md) | Created | Draft LinkedIn submission post, asset checklist, retrospective story & Discord messages |
+| [`docs/DESIGN_SYSTEM.md`](DESIGN_SYSTEM.md) | Created | Strict 90/10 design system specification, WCAG contrast audits, token mapping & semantic shapes |
+| [`scripts/check_palette.py`](../scripts/check_palette.py) | Created | Static source code palette linter enforcing zero unauthorized colors |
+| [`scripts/check_runtime_palette.py`](../scripts/check_runtime_palette.py) | Created | Playwright runtime computed-style DOM inspector across all rendered elements |
+| [`scripts/measure_pixel_share.py`](../scripts/measure_pixel_share.py) | Created | Exact pixel-share measurement script evaluating Navy, Cream, and Coral screen distribution |
+| [`docs/SUBMISSION_UPDATES.md`](SUBMISSION_UPDATES.md) | Created | This complete audit and verification report |
 
 ---
 
@@ -180,7 +180,7 @@ To maintain absolute integrity, no facts or identities were fabricated. Before s
 
 | Feature Area | Current Hackathon Implementation | Future Production Roadmap |
 |---|---|---|
-| **Threat Intelligence Sync** | Curated static/startup ingestion script (`knowledge/ingest.py`) with pre-seeded MITRE & CVE records. | Automated background cron synchronization via NIST NVD API and MITRE TAXII 2.1 feeds. |
+| **Threat Intelligence Sync** | Curated in-memory KB (`knowledge/data/curated_kb.py`, 31 MITRE/CVE/CWE records). | Automated background cron synchronization via NIST NVD API and MITRE TAXII 2.1 feeds. |
 | **Log Ingestion Sources** | 3 lightweight built-in HTTP sensors (Honeypot, Abuse Guard, Scanner). | Native Syslog (RFC 5424), Windows Event Log (WEF), and Wazuh agent forwarding integrations. |
 | **Model Availability** | Offline deterministic RAG + Ollama local LLM + optional Gemini/Groq APIs. | Fine-tuned 8B quantized bilingual security model deployed on edge hardware. |
 | **Audit Verification** | SHA-256 hashed append-only relational table with strict timestamps. | Distributed ledger integration or RFC 6962 Certificate Transparency style Merkle tree proofs. |

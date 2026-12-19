@@ -3,9 +3,9 @@
 **Exact Video Duration**: `02:20.72` (140.7 Seconds — perfectly within the 120–150s requirement)  
 **Presenter Tone**: Confident, authoritative, professional, steady, natural English.  
 **Video Reference**:  
-- Version 1 (With Title & Cards): `C:\diu\docs\backup\prohori_demo_with_titles_4k.mp4` (154.9 MB)  
-- Version 2 (Without Title): `C:\diu\docs\backup\prohori_demo_without_titles_4k.mp4` (149.7 MB)  
-**PDF Printable Script**: [PROHORI_DEMO_SPEAKING_SCRIPT.pdf](file:///C:/diu/docs/PROHORI_DEMO_SPEAKING_SCRIPT.pdf) (4 Pages)
+- Version 1 (With Title & Cards): `docs/backup/prohori_demo_with_titles_4k.mp4` (154.9 MB)  
+- Version 2 (Without Title): `docs/backup/prohori_demo_without_titles_4k.mp4` (149.7 MB)  
+**PDF Printable Script**: [PROHORI_DEMO_SPEAKING_SCRIPT.pdf](PROHORI_DEMO_SPEAKING_SCRIPT.pdf) (4 Pages)
 
 ---
 

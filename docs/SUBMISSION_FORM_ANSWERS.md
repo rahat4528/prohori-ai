@@ -3,7 +3,7 @@
 **Team**: Team Orionids  
 **Host Institution / Venue**: Daffodil International University (DIU), Dhaka, Bangladesh  
 **Competition**: International AI Builders Congress 2026 (InfraSphere AI &rarr; SecureAI)  
-**Verification Baseline**: Code-grounded against repository codebase (50/50 tests passing, Nov 18, 2026)
+**Verification Baseline**: Historical Nov 18, 2026 baseline (later expanded to 100+ backend tests and 6 Vitest smoke tests)
 
 ---
 
@@ -125,7 +125,7 @@
 #### Ready-to-Paste Form Answer (136 words):
 > Prohori AI utilizes a self-contained, air-gapped defensive knowledge retrieval engine:
 > 
-> - **Data Sources**: Curated defensive intelligence comprising 31 authoritative records: 16 MITRE ATT&CK Enterprise techniques (STIX 2.1), 8 NVD Common Vulnerabilities and Exposures (CVEs) with CVSS scores, and 7 Common Weakness Enumeration (CWE) weakness profiles (`knowledge/data/curated_kb.py`).
+> - **Data Sources**: Curated defensive intelligence comprising 31 authoritative records: 16 MITRE ATT&CK Enterprise techniques, 8 NVD Common Vulnerabilities and Exposures (CVEs) with CVSS scores, and 7 Common Weakness Enumeration (CWE) weakness profiles (`knowledge/data/curated_kb.py`).
 > - **Chunking & Indexing**: Each technique, CVE, or CWE is pre-structured as an individual document object. At startup, `KnowledgeRetriever` indexes all 31 documents into memory.
 > - **Retrieval**: Executes tokenized Jaccard similarity with token set intersection, combined with exact-match scoring boosts for technique IDs (`+0.5`) and titles (`+0.2`).
 > - **Validation & Citation Resolution**: A post-generation grounding validator checks model outputs against indexed IDs, strips ungrounded claims, and guarantees that every displayed badge links to a verified defensive intelligence source.
@@ -209,7 +209,7 @@
 > 1. **Deception Sensor (Honeypot)**: Traps simulated credential stuffing, brute-force login permutations, and unauthorized access attempts targeting mock administrative surfaces (`sensors/deception`).
 > 2. **API Abuse Guard (Rate Limiter)**: Token-bucket sensor capturing request bursts, resource exhaustion attempts, and HTTP 429 flood events (`sensors/ratelimiter`).
 > 3. **Asset Discovery Sensor**: Passive service banner capture and active port discovery restricted to allowlisted lab hosts (`sensors/discovery`).
-> 4. **Threat Intelligence Repositories**: Curated MITRE ATT&CK Enterprise (STIX 2.1), NIST NVD Common Vulnerabilities and Exposures (CVE), and MITRE Common Weakness Enumeration (CWE) dictionaries.
+> 4. **Threat Intelligence Repositories**: Curated MITRE ATT&CK Enterprise, NIST NVD Common Vulnerabilities and Exposures (CVE), and MITRE Common Weakness Enumeration (CWE) dictionaries (`knowledge/data/curated_kb.py`).
 > 5. **Scripted Replays**: Automated scenario scripts (`demo_replay.py`, `demo_traffic.py`) for reproducible evaluation.
 
 #### Checkboxes Selection:

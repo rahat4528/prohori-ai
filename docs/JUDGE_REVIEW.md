@@ -160,7 +160,7 @@ All checks below passed cleanly **after all code/script/frontend edits** on bran
 ## 8. Top-10 Judge Q&A (Direct & Honest)
 
 1. **Q: If your default engine is rule/RAG-based without an LLM running, why call it AI?**  
-   **A**: Prohori uses a *tiered* AI architecture: high-volume noisy telemetry is triaged deterministically in `<50ms` (with Jaccard + ID-boosted retrieval over STIX 2.1 MITRE/CVE docs), reserving optional local Llama 3.2 (Ollama) or Gemini/Groq models for deeper asynchronous enrichment and conversational Q&A — saving tokens and working 100% offline.
+   **A**: Prohori uses a *tiered* AI architecture: high-volume noisy telemetry is triaged deterministically in `<50ms` (with token-overlap + ID-boosted retrieval over curated MITRE/CVE/CWE docs), reserving optional local Llama 3.2 (Ollama) or Gemini/Groq models for deeper asynchronous enrichment and conversational Q&A — saving tokens and working 100% offline.
 2. **Q: Does approving a block actually drop traffic or just change a UI badge?**  
    **A**: Approving writes both to the persistent `blocked_ips` database table and immediately to the active `SlidingWindowRateLimiter` reverse proxy (`:8082` and API middleware), so subsequent requests from that IP actually receive `HTTP 403` / `429` even across restarts. Kernel `iptables`/`UFW`/Cisco rules remain copy-only for safety unless explicitly wired by ops.
 3. **Q: What stops an attacker from spoofing `X-Forwarded-For` to make Prohori block Google DNS or the admin?**  

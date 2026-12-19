@@ -63,7 +63,7 @@ To simulate a real-world enterprise attack surface without endangering productio
 ### 2.3 Incident Correlation & Human-in-the-Loop Countermeasures
 - **Correlation Agent (`analyst/agents/correlation.py`)**: Correlates disparate sensor events sharing a common IP within a sliding time window, constructing multi-stage kill-chain campaigns.
 - **Response Advisor (`analyst/agents/advisor.py`)**: Synthesizes defensive mitigation actions. Every action requires human approval (`requires_human_approval=True`).
-- **HITL Approval Gate (`api/app/routes/audit.py`)**: Clicking "Approve Defense" adds the adversary IP to the rate limiter denylist and commits an immutable entry into the `audit_logs` table.
+- **HITL Approval Gate (`api/app/routes/sovereignty.py`)**: Clicking "Approve Defense" adds the adversary IP to the rate limiter denylist and commits a hash-chained entry into the `audit_logs` table.
 
 ---
 
@@ -161,7 +161,7 @@ During initial Render deployment, the build failed with status `Failed deploy`. 
 ## Phase 7: Verification, Test Suites & Clean-PC Guide
 
 ### 7.1 Automated Verification Results
-- **Pytest**: **43 / 43 PASSED (100%)**
+- **Pytest**: **43 / 43 PASSED (100% — historical Phase 7 snapshot; suite later expanded to 100+ tests)**
   - Unit tests for PII scrubbing, STIX 2.1 retrieval, triage, correlation, and response advice.
   - 5 dedicated tests for chatbot intents (firewall, vector, insider threat, Bengali queries, input validation).
 - **Architectural E2E (`scripts/verify_e2e.py`)**: **15 / 15 PASSED (100%)**

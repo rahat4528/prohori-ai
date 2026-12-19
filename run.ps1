@@ -84,6 +84,19 @@ function Stop-TrackedProcesses {
                     Stop-Process -Id $pidVal -Force -ErrorAction SilentlyContinue
                 }
             }
+            if ($entry.PSObject.Properties['port'] -and $entry.port) {
+                $portListeners = Get-NetTCPConnection -LocalPort ([int]$entry.port) -State Listen -ErrorAction SilentlyContinue
+                foreach ($ln in $portListeners) {
+                    $childPid = [int]$ln.OwningProcess
+                    if ($childPid -gt 0 -and (Test-IsProhoriProcess -ProcessId $childPid)) {
+                        Write-Host "[*] Cleaning orphaned $($entry.name) listener on port $($entry.port) (PID $childPid)..." -ForegroundColor Yellow
+                        & taskkill /PID $childPid /T /F *> $null
+                        if ($LASTEXITCODE -ne 0) {
+                            Stop-Process -Id $childPid -Force -ErrorAction SilentlyContinue
+                        }
+                    }
+                }
+            }
         }
     } catch {
         Write-Warning "Could not parse $pidFile cleanly: $_"
@@ -411,7 +424,7 @@ $spawned = @()
 foreach ($svc in $services) {
     Remove-Item $svc.log -Force -ErrorAction SilentlyContinue
     $proc = Start-Process powershell -PassThru -ArgumentList @("-NoProfile", "-NoExit", "-ExecutionPolicy", "Bypass", "-Command", $svc.cmd)
-    $spawned += @{ name = $svc.name; pid = $proc.Id; url = $svc.url; log = $svc.log }
+    $spawned += @{ name = $svc.name; port = $svc.port; pid = $proc.Id; url = $svc.url; log = $svc.log }
 }
 $spawned | ConvertTo-Json | Set-Content $pidFile -Encoding UTF8
 
@@ -423,7 +436,7 @@ while ((Get-Date) -lt $deadline -and $readyMap.Count -lt $services.Count) {
     foreach ($svc in $services) {
         if ($readyMap.ContainsKey($svc.name)) { continue }
         try {
-            $resp = Invoke-WebRequest -Uri $svc.url -UseBasicParsing -TimeoutSec 2
+            $resp = Invoke-WebRequest -Uri $svc.url -UseBasicParsing -TimeoutSec 5
             if ($resp.StatusCode -eq 200) {
                 $readyMap[$svc.name] = $true
             }
@@ -453,7 +466,15 @@ Write-Host "  Console: http://127.0.0.1:3000  |  API Docs: http://127.0.0.1:8000
 Write-Host "  Stop cleanly later with: .\start_all.bat -Stop  (or .\run.ps1 -Stop)" -ForegroundColor Cyan
 if ($configuredApiKey) {
     $masked = $configuredApiKey.Substring(0, [Math]::Min(4, $configuredApiKey.Length))
-    Write-Host "  Operator Sign-In: PROHORI_API_KEY=$masked... (open .env, copy full value after PROHORI_API_KEY=, paste into browser dialog)" -ForegroundColor Yellow
+    $copiedNote = ""
+    if (-not $NoBrowser -and -not $env:PROHORI_NO_BROWSER) {
+        try {
+            Set-Clipboard -Value $configuredApiKey
+            $copiedNote = " (copied to clipboard - press Ctrl+V in Operator Sign-In)"
+        } catch {}
+    }
+    Write-Host "  Operator Sign-In: PROHORI_API_KEY=$masked...$copiedNote" -ForegroundColor Yellow
+    Write-Host "    (Saved in .env if you ever need to copy it again.)" -ForegroundColor DarkGray
 } else {
     Write-Host "  DEMO_MODE=true active (unprotected local demo mode)." -ForegroundColor Yellow
 }

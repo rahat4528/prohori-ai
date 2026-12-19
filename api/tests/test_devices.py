@@ -71,6 +71,12 @@ def test_device_security_risk_and_cve_assessment():
     assert _is_safe_lan_probe_ip("169.254.169.254") is False
     assert _is_safe_lan_probe_ip("8.8.8.8") is False
 
+    from app.network_discovery import resolve_mac_vendor_and_type
+
+    assert resolve_mac_vendor_and_type("D8-32-14-11-FC-F0", is_gateway=True) == ("Tenda Technology", "router")
+    assert resolve_mac_vendor_and_type("50-0F-F5-03-9A-F8", is_gateway=False) == ("Tenda Technology", "router")
+    assert resolve_mac_vendor_and_type("00-00-00-11-22-33", is_gateway=True) == ("Default Gateway", "router")
+
     # Case 1: Vulnerable endpoint running Telnet (23) + outdated OpenSSH (CVE-2023-38606)
     vuln_dev = assess_device_security(
         {

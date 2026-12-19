@@ -556,6 +556,13 @@ OUI_DATABASE: dict[str, tuple[str, str]] = {
     "C8:2B:96": ("Espressif IoT", "iot"),
     "CC:50:E3": ("Espressif IoT", "iot"),
     "DC:4F:22": ("Espressif IoT", "iot"),
+
+    # Tenda Technology (Wi-Fi Routers & Repeaters)
+    "04:95:E6": ("Tenda Technology", "router"),
+    "50:0F:F5": ("Tenda Technology", "router"),
+    "B4:0F:3B": ("Tenda Technology", "router"),
+    "CC:2D:21": ("Tenda Technology", "router"),
+    "D8:32:14": ("Tenda Technology", "router"),
 }
 
 
@@ -570,14 +577,15 @@ def is_locally_administered_mac(mac: str) -> bool:
 
 def resolve_mac_vendor_and_type(mac: str, is_gateway: bool = False) -> tuple[str, str]:
     """Offline IEEE OUI lookup returning (manufacturer_name, device_type_hint)."""
-    if is_gateway:
-        return ("Wi-Fi Router / Default Gateway", "router")
-
     clean = mac.replace("-", ":").upper()
     prefix = clean[:8]
 
     if prefix in OUI_DATABASE:
-        return OUI_DATABASE[prefix]
+        vendor_name, dev_type = OUI_DATABASE[prefix]
+        return (vendor_name, "router" if is_gateway else dev_type)
+
+    if is_gateway:
+        return ("Default Gateway", "router")
 
     if is_locally_administered_mac(clean):
         return ("Private / Randomized MAC (iOS/Android Privacy)", "mobile")
@@ -1122,7 +1130,12 @@ async def discover_lan_endpoints(active_port_scan: bool | None = None) -> list[d
         vendor, dev_type = resolve_mac_vendor_and_type(mac, is_gateway=is_gw)
 
         if is_gw:
-            device_name = f"Router / Default Gateway ({vendor})"
+            if hostname:
+                device_name = f"Router / Gateway — {hostname} ({vendor})"
+            elif vendor and vendor != "Default Gateway":
+                device_name = f"Router / Default Gateway ({vendor})"
+            else:
+                device_name = "Router / Default Gateway"
         elif hostname:
             device_name = f"{hostname} ({vendor})"
         else:

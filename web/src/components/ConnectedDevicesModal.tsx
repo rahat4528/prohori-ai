@@ -116,6 +116,9 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
     (d) => !d.has_active_console && d.discovery_source !== "websocket_session"
   );
   const lowRiskCount = Math.max(0, devices.length - riskyDevices.length);
+  const allUnprobedPassive =
+    devices.length > 0 &&
+    devices.every((d) => (d.open_ports?.length || 0) === 0 && !d.is_vulnerable && !d.is_blocked);
 
   const filteredDevices = devices.filter((d) => {
     if (activeTab === "risky") return isRiskyOrVulnerable(d);
@@ -485,6 +488,29 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
             </div>
           </button>
         </div>
+
+        {allUnprobedPassive && onTriggerLanScan && (
+          <div
+            style={{
+              padding: "7px 22px",
+              background: "var(--coral-alpha-15)",
+              borderBottom: "1px solid var(--navy-alpha-15)",
+              fontSize: "12px",
+              fontWeight: 700,
+              color: "var(--navy)",
+              display: "flex",
+              alignItems: "center",
+              gap: "8px"
+            }}
+          >
+            <Info size={14} color="var(--navy)" />
+            <span>
+              {isBn
+                ? "এখন শুধু প্যাসিভ তালিকা দেখাচ্ছে (পোর্ট পরীক্ষা বাকি) — খোলা পোর্ট ও ঝুঁকি দেখতে উপরের \"সব ডিভাইস যাচাই করুন\" বোতামে ক্লিক করুন।"
+                : "Showing passive Wi-Fi list only (open ports not probed yet) — click \"Check All Devices\" above to inspect live ports and risks."}
+            </span>
+          </div>
+        )}
 
         {/* Access Banner & Accessible Tablist */}
         <div

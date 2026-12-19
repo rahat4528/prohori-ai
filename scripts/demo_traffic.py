@@ -15,6 +15,8 @@ import httpx
 EVENT_API = os.getenv("EVENT_API_URL") or "http://127.0.0.1:8000"
 DECEPTION_URL = os.getenv("DECEPTION_URL") or "http://127.0.0.1:8081"
 GUARD_URL = os.getenv("GUARD_URL") or "http://127.0.0.1:8082"
+PROHORI_API_KEY = os.getenv("PROHORI_API_KEY")
+API_HEADERS = {"X-API-Key": PROHORI_API_KEY} if PROHORI_API_KEY else {}
 
 
 def print_step(title: str):
@@ -69,7 +71,8 @@ def run_ratelimit_demo(client: httpx.Client):
                 f"{target}/events?limit=1",
                 headers={
                     "X-Forwarded-For": flooder_ip,
-                    "X-Client-IP": flooder_ip
+                    "X-Client-IP": flooder_ip,
+                    **API_HEADERS,
                 }
             )
             if resp.status_code == 200:
@@ -98,7 +101,7 @@ def is_service_reachable(url: str) -> bool:
 def verify_events_in_api(client: httpx.Client):
     print_step("Phase 4: Verifying Sensor Telemetry in Prohori Event API")
     try:
-        resp = client.get(f"{EVENT_API}/events?limit=10")
+        resp = client.get(f"{EVENT_API}/events?limit=10", headers=API_HEADERS)
         if resp.status_code == 200:
             data = resp.json()
             print(f"  [+] Total Events in Store: {data['total']}")

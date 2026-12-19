@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "sqlite+aiosqlite:///prohori.db"
 
     # Server settings
-    HOST: str = "0.0.0.0"
+    HOST: str = "127.0.0.1"  # loopback by default; launchers set LAN bind explicitly
     PORT: int = 8000
     CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 

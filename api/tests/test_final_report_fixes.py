@@ -11,6 +11,8 @@ Covers every fix from the Final Verification Report against 748e802:
 
 import json
 import logging
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -49,10 +51,47 @@ def test_1_1_launchers_export_prohori_api_key_to_children():
     root = Path(__file__).resolve().parents[2]
     run_ps1 = (root / "run.ps1").read_text(encoding="utf-8")
     start_sh = (root / "start.sh").read_text(encoding="utf-8")
-    assert "$env:PROHORI_API_KEY=" in run_ps1
-    assert "$sharedEnvExports" in run_ps1
-    assert 'export "$k=$clean_v"' in start_sh
+    assert 'Set-Item "Env:$key" $value' in run_ps1
+    assert "Test-PlaceholderKey" in run_ps1
+    assert "export %s=%s" in start_sh
     assert "PROHORI_API_KEY" in start_sh
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell 5.1 launcher verification")
+def test_1_1_windows_powershell_ast_and_placeholder_guard():
+    root = Path(__file__).resolve().parents[2]
+    ps_script = f"""
+$ErrorActionPreference = 'Stop'
+$tokens = $null
+$errors = $null
+$ast = [System.Management.Automation.Language.Parser]::ParseFile('{str(root / "run.ps1").replace("'", "''")}', [ref]$tokens, [ref]$errors)
+if ($errors.Count -gt 0) {{
+    $errors | ForEach-Object {{ Write-Error $_.Message }}
+    exit 1
+}}
+# Dot-source just the helper functions from AST without running top-level launcher flow
+foreach ($fnName in @('Test-PlaceholderKey', 'New-HexSecret')) {{
+    $fnAst = $ast.FindAll({{ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $fnName }}, $true) | Select-Object -First 1
+    if (-not $fnAst) {{ throw "Missing function $fnName" }}
+    Invoke-Expression $fnAst.Extent.Text
+}}
+if (-not (Test-PlaceholderKey '')) {{ throw 'empty should be placeholder' }}
+if (-not (Test-PlaceholderKey 'CHANGE_ME_GENERATE_RANDOM_KEY')) {{ throw 'CHANGE_ME should be placeholder' }}
+if (-not (Test-PlaceholderKey '<insert-key>')) {{ throw '<tag> should be placeholder' }}
+if (Test-PlaceholderKey 'a1b2c3d4e5f6a1b2c3d4e5f6') {{ throw 'hex key should not be placeholder' }}
+$gen = New-HexSecret -ByteCount 24
+if ($gen.Length -ne 48 -or (Test-PlaceholderKey $gen)) {{ throw "bad secret: $gen" }}
+Write-Output 'AST_AND_HELPERS_OK'
+"""
+    res = subprocess.run(
+        ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_script],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert res.returncode == 0, f"stderr={res.stderr} stdout={res.stdout}"
+    assert "AST_AND_HELPERS_OK" in res.stdout
 
 
 @pytest.mark.asyncio

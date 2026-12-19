@@ -53,8 +53,12 @@ def test_1_1_launchers_export_prohori_api_key_to_children():
     start_sh = (root / "start.sh").read_text(encoding="utf-8")
     assert 'Set-Item "Env:$key" $value' in run_ps1
     assert "Test-PlaceholderKey" in run_ps1
+    assert "($maj -eq 22 -and $min -ge 12)" in run_ps1
     assert "export %s=%s" in start_sh
     assert "PROHORI_API_KEY" in start_sh
+    assert "kill_tree()" in start_sh
+    assert "exec ./node_modules/.bin/vite" in start_sh
+    assert "(M===22 && m>=12)" in start_sh
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows PowerShell 5.1 launcher verification")
@@ -92,6 +96,23 @@ Write-Output 'AST_AND_HELPERS_OK'
     )
     assert res.returncode == 0, f"stderr={res.stderr} stdout={res.stdout}"
     assert "AST_AND_HELPERS_OK" in res.stdout
+
+
+def test_1_1_node_gate_matches_vite_8_engines():
+    script = """
+const ok = v => {
+  const [M, m] = v.replace(/^v/, '').split('.').map(Number);
+  return (M === 20 && m >= 19) || (M === 22 && m >= 12) || M >= 23;
+};
+for (const bad of ['v18.20.4', 'v20.18.9', 'v21.7.3', 'v22.0.0', 'v22.11.0']) {
+  if (ok(bad)) throw new Error('Expected reject: ' + bad);
+}
+for (const good of ['v20.19.0', 'v22.12.0', 'v22.21.1', 'v23.0.0', 'v24.19.0']) {
+  if (!ok(good)) throw new Error('Expected accept: ' + good);
+}
+"""
+    res = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=15, check=False)
+    assert res.returncode == 0, f"stderr={res.stderr} stdout={res.stdout}"
 
 
 @pytest.mark.asyncio

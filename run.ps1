@@ -139,10 +139,8 @@ function Resolve-PythonRuntime {
 }
 
 function Test-NodeRuntime {
-    $nodeCmd = Get-Command "node" -ErrorAction SilentlyContinue
-    $npmCmd = Get-Command "npm" -ErrorAction SilentlyContinue
-    if (-not $nodeCmd -or -not $npmCmd) {
-        Write-Host "[ERROR] Node.js >= 20.19 (22 LTS recommended) and npm are required: https://nodejs.org/" -ForegroundColor Red
+    if (-not (Get-Command "node" -ErrorAction SilentlyContinue) -or -not (Get-Command "npm" -ErrorAction SilentlyContinue)) {
+        Write-Host "[ERROR] Node.js 22 LTS (>=22.12) or >=20.19 and npm are required: https://nodejs.org/" -ForegroundColor Red
         exit 1
     }
     $prevEAP = $ErrorActionPreference
@@ -159,9 +157,9 @@ function Test-NodeRuntime {
     }
     $maj = [int]$Matches[1]
     $min = [int]$Matches[2]
-    $supported = (($maj -eq 20 -and $min -ge 19) -or ($maj -ge 21))
+    $supported = (($maj -eq 20 -and $min -ge 19) -or ($maj -eq 22 -and $min -ge 12) -or ($maj -ge 23))
     if (-not $supported) {
-        Write-Host "[ERROR] Node.js >= 20.19 (22 LTS recommended) is required for Vite 8. Found: $nodeVerRaw" -ForegroundColor Red
+        Write-Host "[ERROR] Node.js 22 LTS (>=22.12) or ^20.19 is required for Vite 8. Found: $nodeVerRaw" -ForegroundColor Red
         exit 1
     }
     return $nodeVerRaw

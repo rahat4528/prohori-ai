@@ -263,12 +263,12 @@ Windows 10/11 with the built-in PowerShell 5.1 is the primary, best-tested path.
 
 **1. Install the three tools (once):**
    - **Python 3.12 or 3.13** from [python.org/downloads](https://www.python.org/downloads/): run the installer and **tick "Add python.exe to PATH"** on the first screen before clicking Install. Do not use the Microsoft Store version.
-   - **Node.js 22 LTS** from [nodejs.org](https://nodejs.org/): run the `.msi` installer with default options (Vite 8 requires Node >=20.19; Node 22 LTS is recommended, and Node 18 will fail).
+   - **Node.js 22 LTS (`>=22.12`)** from [nodejs.org](https://nodejs.org/): run the `.msi` installer with default options (Vite 8 requires Node `^20.19.0 || >=22.12.0` — Node 18, 21, and 22.0–22.11 will fail).
    - **Git for Windows** from [git-scm.com](https://git-scm.com/): default options are fine.
    - Close and reopen PowerShell, then verify all three:
      ```powershell
      python --version   # expect Python 3.12.x or 3.13.x (3.11-3.13 supported)
-     node --version     # expect v22.x.x (>=20.19)
+     node --version     # expect v22.12+ (or ^20.19)
      git --version
      ```
    - ⚠️ **Microsoft Store stub trap:** if `python --version` opens the Microsoft Store (or prints nothing), Python is not properly installed/on PATH. Fix: install Python 3.12/3.13 from python.org with the PATH box ticked, then go to **Settings -> Apps -> Advanced app settings -> App execution aliases** and switch **off** `python.exe` and `python3.exe`. Reopen PowerShell and re-verify (`py --version` should also work via the Python launcher).
@@ -279,7 +279,7 @@ Windows 10/11 with the built-in PowerShell 5.1 is the primary, best-tested path.
    git clone https://github.com/rahat4528/prohori-ai.git
    cd C:\prohori-ai
    ```
-   Use a short local path like `C:\prohori-ai`. Do **not** clone into OneDrive, Desktop, or Documents (sync/antivirus locking can break `.venv` and `node_modules`), and avoid folders with spaces in the name. Every command below assumes your prompt shows `C:\prohori-ai>`.
+   Use a short local path like `C:\prohori-ai`. Do **not** clone into OneDrive, Desktop, or Documents (sync/antivirus locking can break `.venv` and `node_modules`), and avoid folders with spaces in the name. If you copy the folder from another PC, delete any old `.venv` and `web\node_modules` first so the launcher rebuilds them cleanly. Every command below assumes your prompt shows `C:\prohori-ai>`.
 
 **3. Do NOT copy `.env.example`:**
    Skip any `copy .env.example .env` step from older guides — its placeholder secrets either stop the stack from starting or leave it protected by a known placeholder. The launcher creates `.env` with a fresh random `PROHORI_API_KEY` automatically (or replaces placeholder/empty keys unless `DEMO_MODE=true`).
@@ -321,7 +321,7 @@ if (Test-Path ".git") { git pull } elseif (Test-Path "prohori-ai\.git") { cd pro
 > 💡 **What this line does automatically:**
 > - Detects whether you are already inside `prohori-ai`, in the parent directory (`<your-home-folder>`), or starting on a clean computer.
 > - Automatically clones or pulls the latest code.
-> - Enters the project root folder and executes `start_all.bat` seamlessly (requires Python 3.11–3.13 and Node.js >=20.19 / 22 LTS; first run creates `.env` with a random key — paste `PROHORI_API_KEY` from `.env` into **Operator Sign-In**).
+> - Enters the project root folder and executes `start_all.bat` seamlessly (requires Python 3.11–3.13 and Node.js 22 LTS `>=22.12` or `^20.19`; first run creates `.env` with a random key — paste `PROHORI_API_KEY` from `.env` into **Operator Sign-In**).
 
 ---
 
@@ -349,7 +349,7 @@ Before installing, verify these 3 tools in your terminal:
 2. **Python 3.11–3.13** (on Windows install **3.12 or 3.13** from python.org; Python 3.14+ and <3.11 are unsupported): Python runtime for AI Core and microservice sensors.  
    *Verify*: `python --version`  
    *(⚠️ Windows: you MUST tick **"Add python.exe to PATH"** in the python.org installer, and avoid the Microsoft Store stub — if `python` opens the Store, turn off the `python.exe`/`python3.exe` App execution aliases in Settings).*
-3. **Node.js >= 20.19 (22 LTS recommended) & npm** (the React 19 console uses Vite 8, which fails on Node 18): JavaScript runtime for the Operator Console.  
+3. **Node.js 22 LTS (`>=22.12`) or `^20.19` & npm** (the React 19 console uses Vite 8, which rejects Node 18, 21, and 22.0–22.11): JavaScript runtime for the Operator Console.  
    *Verify*: `node --version` and `npm --version`
 4. **Modern Web Browser**: Google Chrome, Microsoft Edge, Brave, Firefox, or Safari (no browser extensions required).
 
@@ -408,9 +408,9 @@ python -m venv .venv
 #### Step 6: Install Frontend Dependencies
 Install the React 19 web console packages from locked dependencies:
 ```powershell
-npm --prefix web ci
+npm.cmd --prefix web ci    # Linux/macOS: npm --prefix web ci
 ```
-*(Or `(cd web && npm ci)`; if installing inside `web\`, `--prefix web` avoids directory navigation issues).*
+*(In PowerShell 5.1, `npm.cmd` avoids execution-policy errors on `npm.ps1`; `--prefix web` keeps you in the project root without `cd web && ...`.)*
 
 ---
 
@@ -420,7 +420,7 @@ Choose the launch method that fits your workflow:
 
 #### ⚡ Method A: Automated One-Click Setup (Recommended for Windows & Linux/macOS)
 
-- **What it does**: Validates Python (`3.11–3.13`) and Node (`>=20.19`), generates `.env` with random secrets (and auto-heals placeholder `.env` files), provisions `.venv` + dependencies + `npm ci`, checks that ports `8000`, `8081`, `8082`, `8083`, `3000` are free, starts **all 5 services** bound safely to `127.0.0.1` by default (use `-Lan` on trusted networks only), polls all 5 health/readiness endpoints, and opens the browser.
+- **What it does**: Validates Python (`3.11–3.13`) and Node (`^20.19` or `>=22.12`), generates `.env` with random secrets (and auto-heals placeholder `.env` files), provisions `.venv` + dependencies + `npm ci`, checks that ports `8000`, `8081`, `8082`, `8083`, `3000` are free, starts **all 5 services** bound safely to `127.0.0.1` by default (use `-Lan` on trusted networks only), polls all 5 health/readiness endpoints, and opens the browser.
 - **When to use it**: Recommended for all Windows users, hackathon evaluators, and quick demonstrations.
 - **Exact Copy-Paste Command**:
   ```powershell
@@ -495,8 +495,9 @@ Choose the launch method that fits your workflow:
 
   - **Terminal 5: React Operator Console (Port 3000)**
     ```powershell
-    npm --prefix web run dev -- --host 127.0.0.1 --port 3000
+    npm.cmd --prefix web run dev -- --host 127.0.0.1 --port 3000
     ```
+    *(macOS/Linux: `npm --prefix web run dev -- --host 127.0.0.1 --port 3000`)*
 - **Expected Output**:
   - Terminals 1–4: `INFO: Uvicorn running on http://127.0.0.1:PORT (Press CTRL+C to quit)`.
   - Terminal 5: `VITE ... ready in ... ms -> Local: http://127.0.0.1:3000/`.
@@ -519,7 +520,7 @@ Choose the launch method that fits your workflow:
   1. **Run Full Backend & Sensor Pytest Suite + Frontend Smoke Tests**:
      ```powershell
      .\.venv\Scripts\python.exe -m pytest -v
-     npm --prefix web test
+     npm.cmd --prefix web test
      ```
 
 > **Single-Instance Operational Scope (Retention & Rate Limiting):**
@@ -533,8 +534,8 @@ Choose the launch method that fits your workflow:
      ```
   3. **Build Frontend & Run Linter**:
      ```powershell
-     npm --prefix web run lint
-     npm --prefix web run build
+     npm.cmd --prefix web run lint
+     npm.cmd --prefix web run build
      ```
   4. **Run Load Benchmark & Live Playwright Verification**:
      ```powershell
@@ -542,7 +543,7 @@ Choose the launch method that fits your workflow:
      .\.venv\Scripts\python.exe scripts/verify_live_ui.py
      ```
 - **Expected Output**:
-  - Pytest: `110 passed` (+ Vitest `6 passed`)
+  - Pytest: `111+ passed` (+ Vitest `6 passed`)
   - Ruff & Mypy: `All checks passed!` / `Success: no issues found`
   - Palette Linter: `[PASS] 100% Palette Compliance! Zero unauthorized colors detected.`
   - Oxlint: `Found 0 warnings and 0 errors.`
@@ -672,7 +673,7 @@ For complete cloud configuration details, environment variables, and Docker para
 Prohori AI includes an expanded, verified test and benchmark suite covering security, concurrency, sensors, AI grounding, and frontend quality (`docs/JUDGE_REVIEW.md` documents the full audit & results):
 
 ```bash
-# 1. Run all Pytest suites (110 passed; pinned snapshots in requirements.lock / requirements-dev.lock):
+# 1. Run all Pytest suites (111+ passed; pinned snapshots in requirements.lock / requirements-dev.lock):
 pytest -v
 
 # 2. Run static analysis, type-checking, and palette audit:

@@ -13,10 +13,10 @@ Before you begin, make sure the following 3 free tools are installed on your com
 2. **Python** (version **3.11, 3.12, or 3.13**; Python 3.14+ and <3.11 are unsupported): [https://www.python.org/downloads/](https://www.python.org/downloads/)
    - **Crucial for Windows**: Ensure **"Add python.exe to PATH"** is checked during installation from python.org. Do not use the Microsoft Store stub (if `python` opens the Store, turn off `python.exe`/`python3.exe` under **Settings -> Apps -> Advanced app settings -> App execution aliases**).
    - Verify in terminal: `python --version` (or `py -3.13 --version`)
-3. **Node.js >= 20.19 (22 LTS recommended)** (the console uses Vite 8; Node 18 will fail): [https://nodejs.org/](https://nodejs.org/)
+3. **Node.js 22 LTS (`>=22.12`) or `20.19+`** (the console uses Vite 8, which requires `^20.19.0 || >=22.12.0` — Node 18, 21, and 22.0–22.11 will fail): [https://nodejs.org/](https://nodejs.org/)
    - Verify in terminal: `node --version` and `npm --version`
 
-> 💡 **Windows Path Tip**: Clone to a short local path like `C:\prohori-ai` (no spaces, not inside OneDrive/Desktop/Documents sync folders).
+> 💡 **Windows Path Tip**: Clone to a short local path like `C:\prohori-ai` (no spaces, not inside OneDrive/Desktop/Documents sync folders). If copying the project folder from another PC, delete any old `.venv/` and `web/node_modules/` first so the launcher creates clean local environments.
 
 ---
 
@@ -89,7 +89,7 @@ In the project root folder (`C:\prohori-ai`), run:
 ```
 *(Or double-click `start_all.bat` directly in Windows File Explorer; on Linux/macOS run `./start.sh`.)*
 
-> 🌟 **What this does automatically:** Checks Python (`3.11–3.13`) and Node (`>=20.19`), generates/heals `.env`, provisions `.venv`, installs pip and `npm ci` packages, verifies all 5 ports are free, binds **all 5 services** to `127.0.0.1` by default (use `.\run.ps1 -Lan` on trusted Wi-Fi networks only), waits for all 5 `/healthz` checks to turn green, prints a masked key hint, and opens `http://127.0.0.1:3000`! Stop anytime with `.\run.ps1 -Stop`.
+> 🌟 **What this does automatically:** Checks Python (`3.11–3.13`) and Node (`^20.19` or `>=22.12`), generates/heals `.env`, provisions `.venv`, installs pip and `npm ci` packages, verifies all 5 ports are free, binds **all 5 services** to `127.0.0.1` by default (use `.\run.ps1 -Lan` on trusted Wi-Fi networks only), waits for all 5 `/healthz` checks to turn green, prints a masked key hint, and opens `http://127.0.0.1:3000`! Stop anytime with `.\run.ps1 -Stop`.
 
 *(Alternatively in PowerShell: `powershell -ExecutionPolicy Bypass -File .\run.ps1`)*
 
@@ -258,7 +258,7 @@ Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
 ```
 
 ### 3. "ModuleNotFoundError: No module named 'sensors'" or "'app'"
-This error occurs when you run `python -m uvicorn ...` from your default user folder (e.g. `C:\Users\Rahat>`) instead of inside the project repository!
+This error occurs when you run `python -m uvicorn ...` from your default user folder (e.g. `C:\Users\<YourName>>`) instead of inside the project repository!
 - **Fix**:
   ```powershell
   cd prohori-ai

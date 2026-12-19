@@ -21,11 +21,35 @@ for arg in "$@"; do
   esac
 done
 
+kill_tree() {
+  local pid="$1"
+  local child=""
+  if command -v pgrep >/dev/null 2>&1; then
+    while read -r child; do
+      [[ -n "$child" ]] && kill_tree "$child"
+    done < <(pgrep -P "$pid" 2>/dev/null || true)
+  elif command -v ps >/dev/null 2>&1; then
+    while read -r child; do
+      [[ -n "$child" ]] && kill_tree "$child"
+    done < <(ps -eo pid=,ppid= 2>/dev/null | awk -v p="$pid" '$2==p {print $1}')
+  fi
+  if kill -0 "$pid" 2>/dev/null; then
+    kill -TERM "$pid" 2>/dev/null || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.2
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+      kill -KILL "$pid" 2>/dev/null || true
+    fi
+  fi
+}
+
 stop_tracked() {
   if [[ -f "$PID_FILE" ]]; then
     while read -r pid; do
-      if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
-        kill "$pid" 2>/dev/null || true
+      if [[ -n "$pid" ]]; then
+        kill_tree "$pid"
       fi
     done < "$PID_FILE"
     rm -f "$PID_FILE"
@@ -54,11 +78,11 @@ if [[ -z "$PYTHON_BIN" ]]; then
 fi
 
 if ! command -v node >/dev/null 2>&1 || ! command -v npm >/dev/null 2>&1; then
-  echo "[ERROR] Node.js >= 20.19 (22 LTS recommended) and npm are required." >&2
+  echo "[ERROR] Node.js 22 LTS (>=22.12) or ^20.19 and npm are required." >&2
   exit 1
 fi
-if ! node -e 'const [M,m]=process.versions.node.split(".").map(Number); if (!((M===20 && m>=19) || M>=21)) process.exit(1)'; then
-  echo "[ERROR] Node.js >= 20.19 (22 LTS recommended) is required for Vite 8. Found: $(node --version)" >&2
+if ! node -e 'const [M,m]=process.versions.node.split(".").map(Number); if (!((M===20 && m>=19) || (M===22 && m>=12) || M>=23)) process.exit(1)'; then
+  echo "[ERROR] Node.js 22 LTS (>=22.12) or ^20.19 is required for Vite 8. Found: $(node --version)" >&2
   exit 1
 fi
 
@@ -185,7 +209,7 @@ UPSTREAM_URL="http://127.0.0.1:8000" EVENT_API_URL="http://127.0.0.1:8000" "$VEN
 echo $! >> "$PID_FILE"
 EVENT_API_URL="http://127.0.0.1:8000" "$VENV_PY" -m uvicorn sensors.discovery.main:app --host "$BIND_HOST" --port 8083 > /tmp/prohori_discovery.log 2>&1 &
 echo $! >> "$PID_FILE"
-(cd "$ROOT_DIR/web" && VITE_HOST="$BIND_HOST" npm run dev) > /tmp/prohori_web.log 2>&1 &
+VITE_HOST="$BIND_HOST" bash -c 'cd "$1" && exec ./node_modules/.bin/vite' _ "$ROOT_DIR/web" > /tmp/prohori_web.log 2>&1 &
 echo $! >> "$PID_FILE"
 
 # 6. Wait for all 5 services (60s) or tear down with log tail on failure

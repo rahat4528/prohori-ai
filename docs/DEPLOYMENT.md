@@ -295,7 +295,7 @@ For teammates joining the project, follow this exact checklist to establish a pr
 ```mermaid
 flowchart TD
     A["Clone Repository"] --> B["Run start_all.bat / start.sh"]
-    B --> C["Auto-checks Python 3.11-3.13 & Node >=20.19"]
+    B --> C["Auto-checks Python 3.11-3.13 & Node ^20.19 / >=22.12"]
     C --> D["Generates/Heals .env & installs pip/npm"]
     D --> E["Polls all 5 Services Ready on 127.0.0.1"]
     E --> F["Sign in at 127.0.0.1:3000 with PROHORI_API_KEY"]
@@ -337,7 +337,8 @@ ruff check .
 mypy .
 
 # 3. Web Console Linter & Build
-cd web; npx oxlint; npm run build; cd ..
+npm.cmd --prefix web run lint   # bash: npm --prefix web run lint
+npm.cmd --prefix web run build  # bash: npm --prefix web run build
 
 # 4. End-to-End System Verification (live stack)
 python scripts/verify_e2e.py

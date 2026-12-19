@@ -67,7 +67,7 @@ Following mentor evaluations and internal engineering audits, the following majo
 |---|---|---|---|
 | **Runtime Environment** | Python | `3.11–3.13` | Backend services, AI analyst agents, and defensive sensors |
 | **Frontend Framework** | React | `19.3.1` | Operator console user interface |
-| **Frontend Build Tool** | Vite | `8.3.6` | Client-side bundler and development server (requires Node >=20.19) |
+| **Frontend Build Tool** | Vite | `8.3.6` | Client-side bundler and development server (requires Node 22 LTS `>=22.12` or `^20.19`) |
 | **Language (Web)** | TypeScript | `~7.0.2` | Static typing across React components |
 | **Web Styling** | Custom 90/10 CSS Tokens / Lucide | `lucide-react 1.70.0` | Strict Navy/Cream/Coral CSS design tokens & tactical icons (no Tailwind runtime) |
 | **Web Typography** | Local WOFF2 | Custom Bundles | Hind Siliguri (Bengali), JetBrains Mono, Plus Jakarta Sans |

@@ -131,7 +131,7 @@ It combines:
 
 ### Phase 7: Local Reproduction & All-in-One Automation
 - Created canonical all-in-one launchers [`start_all.bat`](../start_all.bat), [`run.ps1`](../run.ps1), and [`start.sh`](../start.sh).
-- Handled Windows PowerShell 5.1 `ExecutionPolicy` bypass, placeholder `.env` key auto-healing, Python 3.11–3.13 & Node >=20.19 checks, and fail-closed `PROHORI_API_KEY` propagation across all 5 services.
+- Handled Windows PowerShell 5.1 `ExecutionPolicy` bypass, placeholder `.env` key auto-healing, Python 3.11–3.13 & Node 22 LTS (`>=22.12`) / `20.19+` checks, and fail-closed `PROHORI_API_KEY` propagation across all 5 services.
 - Authored Windows-first step-by-step clean PC testing guide [`docs/HOW_TO_TEST_LOCALLY.md`](HOW_TO_TEST_LOCALLY.md).
 
 ---

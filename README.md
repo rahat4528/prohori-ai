@@ -58,6 +58,9 @@ Everything about Prohori AI — from clean PC setup to deep engineering architec
 | **Demo Video & Pitch Script** | 3-minute pitch script (90% AI core focus) + 75s backup recording protocol | [`docs/DEMO_VIDEO_SCRIPT.md`](docs/DEMO_VIDEO_SCRIPT.md) |
 | **Start Here (10-Minute Checklist)** | 4-step actionable checklist to finalize team submission and review | [`docs/START_HERE.md`](docs/START_HERE.md) |
 | **LinkedIn & Social Media Draft** | Ready-to-publish announcement, community retrospectives, and media checklist | [`docs/LINKEDIN_POST.md`](docs/LINKEDIN_POST.md) |
+| **26 Dec Pitch Deck (PowerPoint PPTX)** | 12-slide, 3-minute, 5-member presentation deck in 90/10 Prohori theme | [`Last-09/Prohori_AI_26Dec_Pitch_Deck.pptx`](Last-09/Prohori_AI_26Dec_Pitch_Deck.pptx) |
+| **Complete Boxed Engineering Report (PDF)** | 15-page report covering architecture, DB, APIs, tools, all audit fixes & open risks | [`Last-09/Prohori_AI_Complete_Report_Boxed.pdf`](Last-09/Prohori_AI_Complete_Report_Boxed.pdf) |
+| **3-Minute 5-Member Stage Script** | Word-for-word timed presentation script matching every team member's confirmed role | [`Last-09/Three_Minute_5_Member_Script.md`](Last-09/Three_Minute_5_Member_Script.md) |
 | **Repository QR Code** | High-contrast QR code for instant mobile deck-to-repo access | [`docs/assets/repo_qr_code.png`](docs/assets/repo_qr_code.png) |
 
 ---

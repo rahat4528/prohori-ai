@@ -20,3 +20,6 @@ All project details, architecture specifications, implementation logs, local tes
 | **Bengali Terminology Review** | Native Bengali cybersecurity terminology audit & UI strings | [`docs/BANGLA_REVIEW.md`](docs/BANGLA_REVIEW.md) |
 | **Pitch Deck (Markdown)** | Official 8-slide presentation deck calibrated to demo timings | [`docs/PITCH_DECK.md`](docs/PITCH_DECK.md) |
 | **Pitch Deck (PowerPoint PPTX)** | 16:9 widescreen presentation deck with embedded QR code | [`docs/Prohori_AI_Pitch_Deck.pptx`](docs/Prohori_AI_Pitch_Deck.pptx) |
+| **26 Dec Pitch Deck (`Last-09/`)** | 12-slide, 3-minute, 5-member deck styled in Prohori's 90/10 theme | [`Last-09/Prohori_AI_26Dec_Pitch_Deck.pptx`](Last-09/Prohori_AI_26Dec_Pitch_Deck.pptx) |
+| **Complete Boxed Report PDF (`Last-09/`)** | 15-page report with architecture, DB, APIs, tools, audit history & open risks | [`Last-09/Prohori_AI_Complete_Report_Boxed.pdf`](Last-09/Prohori_AI_Complete_Report_Boxed.pdf) |
+| **3-Minute 5-Member Script (`Last-09/`)** | Timed word-for-word stage script for all 5 team members | [`Last-09/Three_Minute_5_Member_Script.md`](Last-09/Three_Minute_5_Member_Script.md) |

@@ -153,7 +153,7 @@ The repository has been updated through clean, conventional commits. All changes
 *(Recommended: run `.\start_all.bat` on Windows or `./start.sh` on Linux/macOS — do NOT copy `.env.example`, as its placeholder key fails closed on startup; launchers create `.env` with a fresh random `PROHORI_API_KEY` automatically.)*
 
 ```bash
-# 1. Clone repository and enter directory
+# 1. Clone repository and enter directory (if already on your device, skip clone and run `git pull`)
 git clone https://github.com/rahat4528/prohori-ai.git
 cd prohori-ai
 

@@ -302,8 +302,9 @@ flowchart TD
     F --> G["Run pytest / npm test"]
 ```
 
-### Step 1: Clone & Branch Hygiene
+### Step 1: Clone & Branch Hygiene *(skip `git clone` if already on your device)*
 ```bash
+# First time only (skip if already cloned — just cd into it and run `git pull`):
 git clone https://github.com/rahat4528/prohori-ai.git
 cd prohori-ai
 git checkout main

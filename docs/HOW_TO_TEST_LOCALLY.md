@@ -20,11 +20,12 @@ Before you begin, make sure the following 3 free tools are installed on your com
 
 ---
 
-## 🚀 Step 1: Clone the GitHub Repository
+## 🚀 Step 1: Clone the GitHub Repository *(skip if already on your device)*
 
-Open your terminal (PowerShell, Command Prompt, or Terminal on Mac/Linux) and navigate to the directory where you want to keep the project:
+If the repo is **already on your device**, skip `git clone` — just `cd` into the folder and run `git pull`. Otherwise, open your terminal (PowerShell, Command Prompt, or Terminal on Mac/Linux) and navigate to the directory where you want to keep the project:
 
 ```bash
+# First time only (skip if already cloned on your device):
 git clone https://github.com/rahat4528/prohori-ai.git
 cd prohori-ai
 ```

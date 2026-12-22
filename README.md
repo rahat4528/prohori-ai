@@ -273,12 +273,14 @@ Windows 10/11 with the built-in PowerShell 5.1 is the primary, best-tested path.
      ```
    - ⚠️ **Microsoft Store stub trap:** if `python --version` opens the Microsoft Store (or prints nothing), Python is not properly installed/on PATH. Fix: install Python 3.12/3.13 from python.org with the PATH box ticked, then go to **Settings -> Apps -> Advanced app settings -> App execution aliases** and switch **off** `python.exe` and `python3.exe`. Reopen PowerShell and re-verify (`py --version` should also work via the Python launcher).
 
-**2. Clone to a short path (no spaces, not OneDrive):**
+**2. Clone to a short path (if already on your device, skip `git clone` — just `cd C:\prohori-ai` and run `git pull`):**
    ```powershell
+   # First time only (skip if C:\prohori-ai is already on your device):
    cd C:\
    git clone https://github.com/rahat4528/prohori-ai.git
    cd C:\prohori-ai
    ```
+   *(Already cloned before? Run `cd C:\prohori-ai` then `git pull` instead of cloning again.)*
    Use a short local path like `C:\prohori-ai`. Do **not** clone into OneDrive, Desktop, or Documents (sync/antivirus locking can break `.venv` and `node_modules`), and avoid folders with spaces in the name. If you copy the folder from another PC, delete any old `.venv` and `web\node_modules` first so the launcher rebuilds them cleanly. Every command below assumes your prompt shows `C:\prohori-ai>`.
 
 **3. Do NOT copy `.env.example`:**
@@ -369,15 +371,16 @@ npm --version
 ```
 *If any tool is missing, install it from [git-scm.com](https://git-scm.com/), [python.org](https://www.python.org/), or [nodejs.org](https://nodejs.org/).*
 
-#### Step 2: Clone the Repository
+#### Step 2: Clone the Repository *(if already on your device, skip `git clone` and run `git pull`)*
 On Windows, clone to a short local path with no spaces (not OneDrive, Desktop, or Documents):
 ```powershell
+# First time only (skip if already on your device):
 cd C:\
 git clone https://github.com/rahat4528/prohori-ai.git
 cd C:\prohori-ai
 ```
 *(Linux/macOS: `git clone https://github.com/rahat4528/prohori-ai.git && cd prohori-ai` in a path without spaces).*
-*(If you have already cloned the repository previously, skip to Step 3).*
+*(Already cloned before? Skip `git clone`, run `cd C:\prohori-ai` and `git pull`, then continue to Step 3.)*
 
 #### Step 3: Enter the Project Root Directory
 Navigate into the project folder:

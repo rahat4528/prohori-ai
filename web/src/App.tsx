@@ -733,6 +733,35 @@ export const App: React.FC = () => {
     if (data.subnet) setSubnet(data.subnet);
   }, []);
 
+  const handleSaveDeviceLabel = useCallback(
+    async (payload: { mac_address?: string; ip_address?: string; label: string }) => {
+      const res = await fetch(`${API_BASE}/devices/label`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(payload)
+      });
+      if (res.status === 401) {
+        setIsAuthDialogOpen(true);
+        throw new Error("Sign in required to rename devices.");
+      }
+      if (!res.ok) {
+        let msg = `Rename failed (HTTP ${res.status})`;
+        try {
+          const err = await res.json();
+          if (err?.detail) msg = typeof err.detail === "string" ? err.detail : msg;
+        } catch {}
+        throw new Error(msg);
+      }
+      const data = await res.json();
+      if (data.devices) setConnectedDevices(data.devices);
+      if (data.local_ip) setLocalIp(data.local_ip);
+      if (data.default_gateway !== undefined) setDefaultGateway(data.default_gateway);
+      if (data.subnet) setSubnet(data.subnet);
+    },
+    []
+  );
+
   const handleSignOut = async () => {
     try {
       await fetch(`${API_BASE}/auth/logout`, { method: "POST", credentials: "include" });
@@ -1156,6 +1185,7 @@ export const App: React.FC = () => {
                 .catch(() => {});
             }}
             onTriggerLanScan={handleTriggerLanScan}
+            onSaveDeviceLabel={handleSaveDeviceLabel}
           />
         )}
 

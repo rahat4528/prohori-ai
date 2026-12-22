@@ -287,4 +287,89 @@ describe("Prohori AI Console Smoke Tests", () => {
       expect(screen.queryByText(/ACTIVE_DENYLIST_UPDATED/i)).not.toBeInTheDocument();
     });
   });
+
+  it("renames a connected device via PUT /devices/label and keeps detected name visible", async () => {
+    let savedLabelPayload: Record<string, string> | null = null;
+    const initialDevice = {
+      device_id: "lan_192_168_0_102",
+      device_name: "Phone / Tablet (Private MAC)",
+      detected_name: "Phone / Tablet (Private MAC)",
+      custom_label: "",
+      ip_address: "192.168.0.102",
+      mac_address: "06-ED-E6-BF-85-11",
+      mac_vendor: "Private / Randomized MAC (iOS/Android Privacy)",
+      device_type: "mobile",
+      discovery_source: "lan_arp_scan",
+      status: "detected",
+      last_seen: "2026-12-22T12:00:00Z",
+    };
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/auth/session")) {
+        return new Response(
+          JSON.stringify({ authenticated: true, auth_required: true, demo_mode: false }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.includes("/devices/label")) {
+        savedLabelPayload = init?.body ? JSON.parse(String(init.body)) : null;
+        return new Response(
+          JSON.stringify({
+            devices: [
+              {
+                ...initialDevice,
+                device_name: "Realme 8",
+                custom_label: "Realme 8",
+              },
+            ],
+            local_ip: "192.168.0.103",
+            default_gateway: "192.168.0.1",
+            subnet: "192.168.0.0/24",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.includes("/devices")) {
+        return new Response(
+          JSON.stringify({
+            devices: [initialDevice],
+            local_ip: "192.168.0.103",
+            default_gateway: "192.168.0.1",
+            subnet: "192.168.0.0/24",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (url.includes("/sovereignty/status")) {
+        return new Response(
+          JSON.stringify({ sovereignty_mode: "BANGLADESH_ON_PREM_ONLY", active_llm_backend: "deterministic-offline-rag" }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(JSON.stringify([]), { status: 200, headers: { "Content-Type": "application/json" } });
+    });
+
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.queryByText(/SIGN-IN REQUIRED/i)).not.toBeInTheDocument();
+    });
+    fireEvent.keyDown(window, { key: "W", shiftKey: true });
+
+    const renameBtn = await screen.findByRole("button", { name: /Rename Phone \/ Tablet \(Private MAC\)/i });
+    fireEvent.click(renameBtn);
+    const input = await screen.findByLabelText(/Custom device name/i);
+    fireEvent.change(input, { target: { value: "Realme 8" } });
+    fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+
+    await waitFor(() => {
+      expect(savedLabelPayload).toEqual({
+        mac_address: "06-ED-E6-BF-85-11",
+        ip_address: "192.168.0.102",
+        label: "Realme 8",
+      });
+      expect(screen.getByText("Realme 8")).toBeInTheDocument();
+      expect(screen.getByText(/Detected: Phone \/ Tablet \(Private MAC\)/i)).toBeInTheDocument();
+    });
+  });
 });

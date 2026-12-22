@@ -5,7 +5,9 @@ Single source of truth imported by all sensors, API endpoints, and agents.
 
 from __future__ import annotations
 
+import ipaddress
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from enum import Enum
 from typing import Any
@@ -139,10 +141,54 @@ class DeviceRegisterRequest(BaseModel):
     user_agent: str | None = Field(default=None, max_length=512, description="Client User-Agent string")
 
 
+_MAC_PATTERN = re.compile(r"^[0-9A-Fa-f]{2}(?:[:-][0-9A-Fa-f]{2}){5}$")
+
+
+class DeviceLabelRequest(BaseModel):
+    """Assign or clear a persistent operator nickname for a connected device."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mac_address: str = Field(default="", max_length=32, description="Normalized device MAC address (preferred key)")
+    ip_address: str = Field(default="", max_length=64, description="Device IPv4/IPv6 address (fallback key)")
+    label: str = Field(default="", max_length=80, description="Custom device nickname; empty clears custom label")
+
+    @field_validator("label", mode="after")
+    @classmethod
+    def clean_label(cls, value: str) -> str:
+        cleaned = re.sub(r"[\x00-\x1f\x7f]+", " ", value).strip()
+        cleaned = re.sub(r"\s+", " ", cleaned)
+        return cleaned[:80]
+
+    @field_validator("mac_address", mode="after")
+    @classmethod
+    def clean_mac(cls, value: str) -> str:
+        raw = value.strip()
+        if not raw or raw.upper() in ("HOST_INTERFACE", "REMOTE_BROWSER"):
+            return ""
+        if not _MAC_PATTERN.match(raw):
+            raise ValueError("Invalid MAC address format.")
+        norm = raw.replace(":", "-").upper()
+        if norm in ("00-00-00-00-00-00", "FF-FF-FF-FF-FF-FF"):
+            return ""
+        return norm
+
+    @field_validator("ip_address", mode="after")
+    @classmethod
+    def clean_ip(cls, value: str) -> str:
+        raw = value.strip()
+        if not raw:
+            return ""
+        ipaddress.ip_address(raw)
+        return raw
+
+
 class ConnectedDevice(BaseModel):
     """Model representing an active or recent client device connected to Prohori AI."""
     device_id: str
     device_name: str
+    detected_name: str = ""
+    custom_label: str = ""
     ip_address: str
     mac_address: str = ""
     mac_vendor: str = ""

@@ -320,3 +320,82 @@ def test_device_websocket_lifecycle():
             offline_dev = next((d for d in ws1_disconnect_msg["devices"] if d["device_id"] == "ipad_pro_108"), None)
             assert offline_dev is not None
             assert offline_dev["status"] == "offline"
+
+
+def test_device_custom_labels_and_ua_model_names():
+    """Verify persistent device renaming (MAC-preferred, IP fallback, clear) and UA model extraction."""
+    from app.connection_mgr import normalize_device_label_key, parse_device_name_from_ua, ws_manager
+
+    assert parse_device_name_from_ua("Mozilla/5.0 (Linux; Android 13; RMX3085) Chrome/120.0") == "Realme 8 (Chrome)"
+    assert parse_device_name_from_ua("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Safari/604.1") == "iPhone (Safari)"
+    assert parse_device_name_from_ua("Mozilla/5.0 (Linux; Android 14; Pixel 7 Build/UP1A) Chrome/120.0") == "Pixel 7 (Chrome)"
+    assert normalize_device_label_key(mac_address="06:ed:e6:bf:85:11", ip_address="192.168.0.102") == "device_label:mac:06-ED-E6-BF-85-11"
+    assert normalize_device_label_key(mac_address="HOST_INTERFACE", ip_address="192.168.0.103") == "device_label:ip:192.168.0.103"
+
+    with TestClient(app) as client:
+        # Reject empty target
+        bad = client.put("/devices/label", json={"label": "Ghost"})
+        assert bad.status_code == 422
+
+        # Seed a LAN device in manager with randomized MAC
+        ws_manager.lan_devices["192.168.0.102"] = {
+            "device_id": "lan_192_168_0_102",
+            "device_name": "Phone / Tablet (Private MAC)",
+            "ip_address": "192.168.0.102",
+            "mac_address": "06-ED-E6-BF-85-11",
+            "mac_vendor": "Private / Randomized MAC (iOS/Android Privacy)",
+            "device_type": "mobile",
+            "discovery_source": "lan_arp_scan",
+            "status": "detected",
+            "is_local_host": False,
+            "is_gateway": False,
+            "has_active_console": False,
+            "open_ports": [],
+            "last_seen": "2026-12-22T12:00:00+00:00",
+        }
+
+        save_res = client.put(
+            "/devices/label",
+            json={
+                "mac_address": "06:ed:e6:bf:85:11",
+                "ip_address": "192.168.0.102",
+                "label": "Realme 8",
+            },
+        )
+        assert save_res.status_code == 200
+        dev = next(d for d in save_res.json()["devices"] if d["mac_address"] == "06-ED-E6-BF-85-11")
+        assert dev["device_name"] == "Realme 8"
+        assert dev["custom_label"] == "Realme 8"
+        assert dev["detected_name"] == "Phone / Tablet (Private MAC)"
+
+        # Verify label follows MAC even if DHCP IP changes later
+        ws_manager.lan_devices.pop("192.168.0.102", None)
+        ws_manager.lan_devices["192.168.0.155"] = {
+            "device_id": "lan_192_168_0_155",
+            "device_name": "Phone / Tablet (Private MAC)",
+            "ip_address": "192.168.0.155",
+            "mac_address": "06-ED-E6-BF-85-11",
+            "mac_vendor": "Private / Randomized MAC (iOS/Android Privacy)",
+            "device_type": "mobile",
+            "discovery_source": "lan_arp_scan",
+            "status": "detected",
+            "is_local_host": False,
+            "is_gateway": False,
+            "has_active_console": False,
+            "open_ports": [],
+            "last_seen": "2026-12-22T12:05:00+00:00",
+        }
+        after_ip_change = client.get("/devices").json()["devices"]
+        moved_dev = next(d for d in after_ip_change if d["ip_address"] == "192.168.0.155")
+        assert moved_dev["device_name"] == "Realme 8"
+
+        # Clear label restores auto-detected name
+        clear_res = client.put(
+            "/devices/label",
+            json={"mac_address": "06-ED-E6-BF-85-11", "label": ""},
+        )
+        assert clear_res.status_code == 200
+        restored = next(d for d in clear_res.json()["devices"] if d["ip_address"] == "192.168.0.155")
+        assert restored["device_name"] == "Phone / Tablet (Private MAC)"
+        assert restored["custom_label"] == ""
+        ws_manager.lan_devices.pop("192.168.0.155", None)

@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Check,
   Crosshair,
   Info,
   Laptop,
   Network,
+  Pencil,
   RefreshCw,
   Router,
   Server,
@@ -28,6 +30,11 @@ interface ConnectedDevicesModalProps {
   subnet?: string;
   onRefresh?: () => void;
   onTriggerLanScan?: () => Promise<void> | void;
+  onSaveDeviceLabel?: (payload: {
+    mac_address?: string;
+    ip_address?: string;
+    label: string;
+  }) => Promise<void>;
 }
 
 type DeviceFilterTab = "all" | "risky" | "targets" | "consoles" | "lan";
@@ -49,12 +56,17 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
   defaultGateway = "",
   subnet = "",
   onRefresh,
-  onTriggerLanScan
+  onTriggerLanScan,
+  onSaveDeviceLabel
 }) => {
   const isBn = globalLanguage === "bn";
   const [activeTab, setActiveTab] = useState<DeviceFilterTab>("all");
   const [isScanning, setIsScanning] = useState<boolean>(false);
   const [scanStatus, setScanStatus] = useState<{ type: "success" | "error"; text: string } | null>(null);
+  const [editingDeviceId, setEditingDeviceId] = useState<string | null>(null);
+  const [draftLabel, setDraftLabel] = useState<string>("");
+  const [isSavingLabel, setIsSavingLabel] = useState<boolean>(false);
+  const [labelError, setLabelError] = useState<string | null>(null);
 
   const onRefreshRef = useRef(onRefresh);
   useEffect(() => {
@@ -70,12 +82,48 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && isOpen) {
+        if (editingDeviceId) {
+          setEditingDeviceId(null);
+          setLabelError(null);
+          return;
+        }
         onClose();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, editingDeviceId]);
+
+  const startRename = (device: ConnectedDevice) => {
+    setEditingDeviceId(device.device_id || device.ip_address);
+    setDraftLabel(device.custom_label || device.device_name || "");
+    setLabelError(null);
+  };
+
+  const handleLabelSubmit = async (device: ConnectedDevice, nextLabel: string) => {
+    if (!onSaveDeviceLabel || isSavingLabel) return;
+    setIsSavingLabel(true);
+    setLabelError(null);
+    try {
+      await onSaveDeviceLabel({
+        mac_address: device.mac_address || "",
+        ip_address: device.ip_address || "",
+        label: nextLabel.trim()
+      });
+      setEditingDeviceId(null);
+      setDraftLabel("");
+    } catch (err) {
+      setLabelError(
+        err instanceof Error
+          ? err.message
+          : isBn
+          ? "নাম সংরক্ষণ করা যায়নি।"
+          : "Could not save device name."
+      );
+    } finally {
+      setIsSavingLabel(false);
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -704,11 +752,134 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
                           {getDeviceIcon(device)}
                         </div>
 
-                        <div>
-                          <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
-                            <span style={{ fontSize: "14.5px", fontWeight: 800, color: "var(--navy)" }}>
-                              {device.device_name || (isBn ? "নেটওয়ার্ক ডিভাইস" : "Connected Device")}
-                            </span>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          {editingDeviceId === (device.device_id || device.ip_address) ? (
+                            <form
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                void handleLabelSubmit(device, draftLabel);
+                              }}
+                              style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}
+                            >
+                              <input
+                                type="text"
+                                value={draftLabel}
+                                onChange={(e) => setDraftLabel(e.target.value)}
+                                maxLength={80}
+                                autoFocus
+                                aria-label={isBn ? "ডিভাইসের নাম" : "Custom device name"}
+                                placeholder={isBn ? "যেমন: Realme 8 বা আমার iPhone" : "e.g., Realme 8 or My iPhone"}
+                                style={{
+                                  padding: "4px 8px",
+                                  fontSize: "13px",
+                                  fontWeight: 700,
+                                  color: "var(--navy)",
+                                  background: "var(--cream)",
+                                  border: "1.5px solid var(--navy)",
+                                  borderRadius: "5px",
+                                  minWidth: "180px",
+                                  flex: "1 1 180px"
+                                }}
+                              />
+                              <button
+                                type="submit"
+                                disabled={isSavingLabel}
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "4px",
+                                  padding: "4px 9px",
+                                  fontSize: "11.5px",
+                                  fontWeight: 800,
+                                  color: "var(--navy)",
+                                  background: "var(--coral)",
+                                  border: "1px solid var(--coral)",
+                                  borderRadius: "5px",
+                                  cursor: isSavingLabel ? "wait" : "pointer"
+                                }}
+                              >
+                                <Check size={12} color="var(--navy)" />
+                                {isBn ? "সেভ" : "Save"}
+                              </button>
+                              {device.custom_label && (
+                                <button
+                                  type="button"
+                                  disabled={isSavingLabel}
+                                  onClick={() => void handleLabelSubmit(device, "")}
+                                  style={{
+                                    padding: "4px 8px",
+                                    fontSize: "11.5px",
+                                    fontWeight: 700,
+                                    color: "var(--navy)",
+                                    background: "var(--navy-alpha-08)",
+                                    border: "1px solid var(--navy-alpha-25)",
+                                    borderRadius: "5px",
+                                    cursor: "pointer"
+                                  }}
+                                >
+                                  {isBn ? "রিসেট" : "Reset"}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={isSavingLabel}
+                                onClick={() => {
+                                  setEditingDeviceId(null);
+                                  setLabelError(null);
+                                }}
+                                style={{
+                                  padding: "4px 8px",
+                                  fontSize: "11.5px",
+                                  fontWeight: 700,
+                                  color: "var(--navy)",
+                                  background: "transparent",
+                                  border: "1px solid var(--navy-alpha-25)",
+                                  borderRadius: "5px",
+                                  cursor: "pointer"
+                                }}
+                              >
+                                {isBn ? "বাতিল" : "Cancel"}
+                              </button>
+                              {labelError && (
+                                <span role="alert" style={{ width: "100%", fontSize: "11px", fontWeight: 700, color: "var(--navy)" }}>
+                                  {labelError}
+                                </span>
+                              )}
+                            </form>
+                          ) : (
+                            <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                              <span style={{ fontSize: "14.5px", fontWeight: 800, color: "var(--navy)" }}>
+                                {device.device_name || (isBn ? "নেটওয়ার্ক ডিভাইস" : "Connected Device")}
+                              </span>
+
+                              {onSaveDeviceLabel && (
+                                <button
+                                  type="button"
+                                  onClick={() => startRename(device)}
+                                  title={isBn ? "ডিভাইসের নাম পরিবর্তন করুন" : "Rename this device"}
+                                  aria-label={
+                                    isBn
+                                      ? `${device.device_name || device.ip_address} এর নাম পরিবর্তন করুন`
+                                      : `Rename ${device.device_name || device.ip_address}`
+                                  }
+                                  style={{
+                                    display: "inline-flex",
+                                    alignItems: "center",
+                                    gap: "3px",
+                                    padding: "1px 6px",
+                                    fontSize: "10.5px",
+                                    fontWeight: 700,
+                                    color: "var(--navy)",
+                                    background: "var(--cream)",
+                                    border: "1px solid var(--navy-alpha-25)",
+                                    borderRadius: "4px",
+                                    cursor: "pointer"
+                                  }}
+                                >
+                                  <Pencil size={10} color="var(--navy)" />
+                                  {isBn ? "নাম দিন" : "Rename"}
+                                </button>
+                              )}
 
                             {/* Clear Safety Status Pill */}
                             <span
@@ -775,6 +946,7 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
                               </span>
                             )}
                           </div>
+                          )}
 
                           <div
                             style={{
@@ -785,6 +957,12 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
                             }}
                           >
                             {getFriendlyTypeLabel(device)}
+                            {device.custom_label && device.detected_name && device.detected_name !== device.custom_label && (
+                              <span>
+                                {" "}
+                                · {isBn ? "শনাক্তকৃত" : "Detected"}: {device.detected_name}
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>

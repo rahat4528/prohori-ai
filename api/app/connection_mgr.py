@@ -6,6 +6,7 @@ and broadcasts synchronized device state over WebSocket to all connected operato
 
 import asyncio
 import logging
+import re
 import time
 from datetime import UTC, datetime
 from typing import Any
@@ -23,6 +24,52 @@ from .network_discovery import (
 logger = logging.getLogger("prohori.websocket")
 
 
+_REAL_DEVICE_MODEL_MAP: dict[str, str] = {
+    "RMX3085": "Realme 8",
+    "RMX3081": "Realme 8 Pro",
+    "RMX3241": "Realme 8 5G",
+    "RMX3151": "Realme 8i",
+    "RMX3261": "Realme C21Y",
+    "RMX3201": "Realme C21",
+    "RMX2001": "Realme 6",
+    "RMX2151": "Realme 7",
+    "RMX3360": "Realme GT Master",
+}
+
+_LABEL_PREFIX = "device_label:"
+_PLACEHOLDER_MACS = {"", "HOST_INTERFACE", "REMOTE_BROWSER", "00-00-00-00-00-00", "FF-FF-FF-FF-FF-FF"}
+
+
+def normalize_device_label_key(mac_address: str = "", ip_address: str = "") -> str:
+    """Return canonical SystemSettingRecord key preferring MAC address over IP fallback."""
+    mac = (mac_address or "").strip().replace(":", "-").upper()
+    if mac and mac not in _PLACEHOLDER_MACS and re.match(r"^[0-9A-F]{2}(?:-[0-9A-F]{2}){5}$", mac):
+        return f"{_LABEL_PREFIX}mac:{mac}"
+    ip = (ip_address or "").strip()
+    if ip:
+        return f"{_LABEL_PREFIX}ip:{ip}"
+    return ""
+
+
+def _extract_ua_model_label(user_agent: str) -> str:
+    """Extract genuine mobile model token sent by Android browsers without guessing."""
+    if not user_agent:
+        return ""
+    for model_code, friendly in _REAL_DEVICE_MODEL_MAP.items():
+        if re.search(rf"\b{re.escape(model_code)}\b", user_agent, flags=re.IGNORECASE):
+            return friendly
+    m_rmx = re.search(r"\b(RMX\d{4}[A-Z]?)\b", user_agent, flags=re.IGNORECASE)
+    if m_rmx:
+        return f"Realme {m_rmx.group(1).upper()}"
+    m_named = re.search(r"\b((?:Pixel|Redmi|POCO|OnePlus)\s+[A-Za-z0-9 +\-]{1,18}?)(?:\s+Build/|;|\))", user_agent, flags=re.IGNORECASE)
+    if m_named:
+        return m_named.group(1).strip()
+    m_sm = re.search(r"\b(SM-[A-Z0-9]{4,8})\b", user_agent)
+    if m_sm:
+        return f"Samsung {m_sm.group(1)}"
+    return ""
+
+
 def parse_device_name_from_ua(user_agent: str) -> str:
     """Derive a friendly device label from the HTTP User-Agent."""
     ua = user_agent.lower()
@@ -30,7 +77,8 @@ def parse_device_name_from_ua(user_agent: str) -> str:
     if "windows" in ua:
         os_name = "Windows PC"
     elif "android" in ua:
-        os_name = "Android Smartphone"
+        model_label = _extract_ua_model_label(user_agent)
+        os_name = model_label or "Android Smartphone"
     elif "iphone" in ua:
         os_name = "iPhone"
     elif "ipad" in ua:
@@ -64,12 +112,35 @@ class ConnectionManager:
         self._last_lan_scan: float = 0
         self._bg_tasks: set[asyncio.Task[Any]] = set()
         self._db_ip_intel: dict[str, dict[str, Any]] = {}
+        self.custom_labels: dict[str, str] = {}
         self.max_sessions = max_sessions
         self.offline_session_ttl_sec = offline_session_ttl_sec
 
     def set_db_ip_intel(self, intel_map: dict[str, dict[str, Any]]) -> None:
         """Store latest DB alert/incident/denylist telemetry per IP for device risk correlation."""
         self._db_ip_intel = intel_map
+
+    def set_custom_labels(self, labels: dict[str, str]) -> None:
+        """Replace in-memory custom device labels loaded from persistent storage."""
+        self.custom_labels = dict(labels)
+
+    def update_custom_label(self, key: str, label: str) -> None:
+        """Set or remove a single custom device label in memory."""
+        if not key:
+            return
+        if label:
+            self.custom_labels[key] = label
+        else:
+            self.custom_labels.pop(key, None)
+
+    def _lookup_custom_label(self, mac_address: str, ip_address: str) -> str:
+        mac_key = normalize_device_label_key(mac_address=mac_address)
+        if mac_key and mac_key in self.custom_labels:
+            return self.custom_labels[mac_key]
+        ip_key = normalize_device_label_key(ip_address=ip_address)
+        if ip_key and ip_key in self.custom_labels:
+            return self.custom_labels[ip_key]
+        return ""
 
     def _prune_stale_sessions(self) -> None:
         now = time.time()
@@ -331,6 +402,16 @@ class ConnectionManager:
                 devices[lan_dev["device_id"]] = assess_device_security(dict(lan_dev), self._db_ip_intel.get(ip))
 
         device_list = list(devices.values())
+        for dev in device_list:
+            detected = str(dev.get("device_name") or "")
+            dev["detected_name"] = detected
+            custom = self._lookup_custom_label(
+                str(dev.get("mac_address") or ""),
+                str(dev.get("ip_address") or ""),
+            )
+            dev["custom_label"] = custom
+            if custom:
+                dev["device_name"] = custom
 
         def sort_priority(d: dict[str, Any]) -> tuple[int, int, int, str]:
             risk_rank = 0 if d.get("risk_level") in ("critical", "high") else (1 if d.get("is_vulnerable") or d.get("is_attack_target") else 2)

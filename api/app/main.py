@@ -57,11 +57,12 @@ from .auth import (
     verify_ws_api_key,
 )
 from .config import settings
-from .connection_mgr import ws_manager
+from .connection_mgr import normalize_device_label_key, ws_manager
 from .database import check_db_health, get_db, init_db
 from .db_models import BlockedIPRecord, EventRecord, IncidentRecord, SystemSettingRecord
 from .models import (
     ConnectedDeviceListResponse,
+    DeviceLabelRequest,
     DeviceRegisterRequest,
     Event,
     EventCreate,
@@ -1020,6 +1021,13 @@ async def _refresh_device_security_intel(db: AsyncSession) -> None:
             entry = _slot(blk.ip)
             if entry is not None:
                 entry["is_blocked"] = True
+
+        lbl_rows = (
+            await db.execute(
+                select(SystemSettingRecord).where(SystemSettingRecord.key.like("device_label:%"))
+            )
+        ).scalars().all()
+        ws_manager.set_custom_labels({row.key: row.value for row in lbl_rows if row.value})
     except Exception as exc:
         logger.debug(f"Could not correlate DB telemetry with devices: {exc}")
 
@@ -1054,6 +1062,57 @@ async def trigger_lan_scan(
     """Performs an immediate subnet sweep, port/CVE posture probe, DB correlation, and broadcasts updates."""
     await _refresh_device_security_intel(db)
     await ws_manager.scan_and_refresh_lan(broadcast_after=True, active_port_scan=True)
+    return ws_manager.get_network_summary()
+
+
+@app.put(
+    "/devices/label",
+    response_model=ConnectedDeviceListResponse,
+    tags=["Connected Devices"],
+    summary="Save or clear a persistent custom nickname for a connected device",
+)
+async def set_device_label(
+    payload: DeviceLabelRequest,
+    db: AsyncSession = Depends(get_db),
+    operator_principal: str = Depends(verify_api_key),
+):
+    """Persist operator-assigned device nickname (keyed by MAC when available, else IP)."""
+    label_key = normalize_device_label_key(
+        mac_address=payload.mac_address,
+        ip_address=payload.ip_address,
+    )
+    if not label_key:
+        raise HTTPException(
+            status_code=422,
+            detail="Provide a valid mac_address or ip_address to label a device.",
+        )
+
+    existing = (
+        await db.execute(select(SystemSettingRecord).where(SystemSettingRecord.key == label_key))
+    ).scalar_one_or_none()
+    if payload.label:
+        if existing is None:
+            db.add(SystemSettingRecord(key=label_key, value=payload.label, updated_at=datetime.now(UTC)))
+        else:
+            existing.value = payload.label
+            existing.updated_at = datetime.now(UTC)
+    elif existing is not None:
+        await db.delete(existing)
+
+    await db.commit()
+    ws_manager.update_custom_label(label_key, payload.label)
+    await record_audit_entry(
+        session=db,
+        action_type="DEVICE_LABEL_UPDATED",
+        actor=f"HUMAN_OPERATOR ({operator_principal})",
+        model_used="SYSTEM_CONTROL",
+        verdict={"key": label_key, "label": payload.label or None, "cleared": not bool(payload.label)},
+        human_approved=True,
+        operator_id=operator_principal,
+        commit=True,
+    )
+    await _refresh_device_security_intel(db)
+    await ws_manager.broadcast_device_update()
     return ws_manager.get_network_summary()
 
 

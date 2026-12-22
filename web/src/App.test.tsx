@@ -356,6 +356,10 @@ describe("Prohori AI Console Smoke Tests", () => {
     });
     fireEvent.keyDown(window, { key: "W", shiftKey: true });
 
+    await waitFor(() => {
+      expect(document.body.style.overflow).toBe("hidden");
+    });
+
     const renameBtn = await screen.findByRole("button", { name: /Rename Phone \/ Tablet \(Private MAC\)/i });
     fireEvent.click(renameBtn);
     const input = await screen.findByLabelText(/Custom device name/i);
@@ -370,6 +374,11 @@ describe("Prohori AI Console Smoke Tests", () => {
       });
       expect(screen.getByText("Realme 8")).toBeInTheDocument();
       expect(screen.getByText(/Detected: Phone \/ Tablet \(Private MAC\)/i)).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Close modal/i }));
+    await waitFor(() => {
+      expect(document.body.style.overflow).toBe("");
     });
   });
 });

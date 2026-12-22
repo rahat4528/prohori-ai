@@ -80,6 +80,18 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
   }, [isOpen]);
 
   useEffect(() => {
+    if (!isOpen) return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && isOpen) {
         if (editingDeviceId) {
@@ -255,7 +267,8 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
-        padding: "16px"
+        padding: "16px",
+        overscrollBehavior: "contain"
       }}
       onClick={onClose}
       role="dialog"
@@ -273,7 +286,7 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
           boxShadow: "var(--shadow-lg)",
           display: "flex",
           flexDirection: "column",
-          maxHeight: "92vh",
+          maxHeight: "90vh",
           overflow: "hidden"
         }}
         onClick={(e) => e.stopPropagation()}
@@ -284,15 +297,16 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            padding: "16px 22px",
+            padding: "14px 20px",
             borderBottom: "1px solid var(--navy-alpha-15)",
             background: "var(--navy)",
             color: "var(--cream)",
             gap: "12px",
-            flexWrap: "wrap"
+            flexWrap: "wrap",
+            flexShrink: 0
           }}
         >
-          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: "12px", flex: "1 1 260px", minWidth: 0 }}>
             <div
               style={{
                 width: "36px",
@@ -325,7 +339,7 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
             </div>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: "8px", marginLeft: "auto", flexShrink: 0, flexWrap: "wrap" }}>
             {onTriggerLanScan && (
               <button
                 type="button"
@@ -677,7 +691,17 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
         </div>
 
         {/* Device List Panel */}
-        <div role="tabpanel" aria-label={filterTabs.find((t) => t.id === activeTab)?.label} style={{ padding: "14px 22px", overflowY: "auto", flex: 1 }}>
+        <div
+          role="tabpanel"
+          aria-label={filterTabs.find((t) => t.id === activeTab)?.label}
+          style={{
+            padding: "14px 22px",
+            overflowY: "auto",
+            overscrollBehavior: "contain",
+            minHeight: 0,
+            flex: 1
+          }}
+        >
           {filteredDevices.length === 0 ? (
             <div style={{ textAlign: "center", padding: "40px 16px", color: "var(--navy-alpha-75)" }}>
               <Wifi size={34} color="var(--navy-alpha-40)" style={{ margin: "0 auto 10px auto" }} />

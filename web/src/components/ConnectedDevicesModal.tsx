@@ -165,8 +165,11 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
     if (device.is_local_host) {
       return isBn ? "আপনার মূল কম্পিউটার (এই সার্ভার)" : "Main Computer (Runs Prohori)";
     }
-    if (device.is_gateway || devType === "router") {
-      return isBn ? "আপনার ওয়াই-ফাই রাউটার" : "Your Wi-Fi Router";
+    if (device.is_gateway) {
+      return isBn ? "আপনার প্রধান ওয়াই-ফাই রাউটার" : "Main Wi-Fi Router";
+    }
+    if (devType === "router") {
+      return isBn ? "অতিরিক্ত রাউটার / রিপিটার" : "Secondary Router / Repeater";
     }
     if (devType === "mobile") {
       return isBn ? "মোবাইল ফোন বা ট্যাবলেট" : "Phone or Tablet";
@@ -484,7 +487,7 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
               {lowRiskCount} {isBn ? "টি নিরাপদ" : "Safe Devices"}
             </div>
             <div style={{ fontSize: "10.5px", color: "var(--navy-alpha-75)", marginTop: "2px" }}>
-              {isBn ? "বিপজ্জনক কোনো সমস্যা নেই" : "No dangerous problems spotted"}
+              {isBn ? "বেশি ঝুঁকি নেই (টার্গেট হতে পারে)" : "Not high-risk (may still be a target)"}
             </div>
           </button>
         </div>
@@ -614,6 +617,12 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
                 {isBn
                   ? "হ্যাকাররা সাধারণত রাউটার, মূল সার্ভার বা আগে আক্রমণ হওয়া ডিভাইসকে আগে লক্ষ্য করে।"
                   : "Hackers often target routers, main servers, or devices that already received alerts."}
+              </div>
+              <div>
+                <strong>{isBn ? "• কোনো ডিভাইস কম দেখালে:" : "• Missing a phone or device?"}</strong>{" "}
+                {isBn
+                  ? "ঘুমন্ত ফোন ওয়াই-ফাইয়ে সাড়া নাও দিতে পারে (স্ক্রিন চালু করুন বা উপরের লিংকটি খুলুন)। প্রাইভেট MAC ব্র্যান্ড লুকিয়ে রাখে, আর অতিরিক্ত রাউটার NAT মোডে থাকলে তার নিচের ফোনগুলো আলাদা নেটওয়ার্কে লুকিয়ে থাকে (AP মোড ব্যবহার করুন)।"
+                  : "Locked/idle phones may stay hidden until woken (or opening the link above). Private MAC hides phone brand on iOS/Android, and a sub-router in Router/NAT mode hides phones behind its own subnet (use AP/Bridge mode to see them)."}
               </div>
             </div>
           </details>

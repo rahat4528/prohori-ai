@@ -71,11 +71,73 @@ def test_device_security_risk_and_cve_assessment():
     assert _is_safe_lan_probe_ip("169.254.169.254") is False
     assert _is_safe_lan_probe_ip("8.8.8.8") is False
 
-    from app.network_discovery import resolve_mac_vendor_and_type
+    from app.network_discovery import (
+        _is_safe_ssdp_location_url,
+        _parse_mdns_ptr_answers,
+        _parse_upnp_device_xml,
+        format_discovered_device_name,
+        resolve_mac_vendor_and_type,
+    )
 
     assert resolve_mac_vendor_and_type("D8-32-14-11-FC-F0", is_gateway=True) == ("Tenda Technology", "router")
     assert resolve_mac_vendor_and_type("50-0F-F5-03-9A-F8", is_gateway=False) == ("Tenda Technology", "router")
     assert resolve_mac_vendor_and_type("00-00-00-11-22-33", is_gateway=True) == ("Default Gateway", "router")
+
+    # Naming honesty: main router, secondary sub-router/repeater, SSDP, and randomized MACs
+    assert format_discovered_device_name(
+        vendor="Tenda Technology",
+        dev_type="router",
+        is_gateway=True,
+        ssdp_name="Tenda Wireless-N Broadband Router",
+    ) == "Main Router — Tenda Wireless-N Broadband Router"
+    assert format_discovered_device_name(
+        vendor="Tenda Technology",
+        dev_type="router",
+        is_gateway=False,
+    ) == "Router / Repeater (Tenda Technology)"
+    assert format_discovered_device_name(
+        vendor="Private / Randomized MAC (iOS/Android Privacy)",
+        dev_type="mobile",
+        is_gateway=False,
+        is_private_mac=True,
+    ) == "Phone / Tablet (Private MAC)"
+    assert format_discovered_device_name(
+        vendor="Private / Randomized MAC (iOS/Android Privacy)",
+        dev_type="mobile",
+        is_gateway=False,
+        hostname="Rahat-iPhone",
+        is_private_mac=True,
+    ) == "Rahat-iPhone (Private MAC)"
+
+    # Secondary router/repeater is flagged as a likely target even when not default gateway
+    sub_router = assess_device_security(
+        {
+            "device_id": "lan_192_168_0_100",
+            "device_name": "Router / Repeater (Tenda Technology)",
+            "ip_address": "192.168.0.100",
+            "mac_address": "50-0F-F5-03-9A-F8",
+            "mac_vendor": "Tenda Technology",
+            "device_type": "router",
+            "is_gateway": False,
+            "status": "detected",
+            "open_ports": [],
+        }
+    )
+    assert sub_router["is_attack_target"] is True
+    assert sub_router["risk_score"] >= 10
+
+    # SSRF guard for SSDP Location URLs and safe regex XML parser (no XXE)
+    assert _is_safe_ssdp_location_url("http://192.168.0.1:1980/InternetGatewayDevice.xml") is True
+    assert _is_safe_ssdp_location_url("http://127.0.0.1:8000/secret") is False
+    assert _is_safe_ssdp_location_url("http://169.254.169.254/latest/meta-data/") is False
+    assert _is_safe_ssdp_location_url("https://evil.example.com/dev.xml") is False
+    assert _is_safe_ssdp_location_url("file:///etc/passwd") is False
+    sample_xml = (
+        "<root><device><manufacturer>Tenda</manufacturer>"
+        "<friendlyName>Wireless-N Broadband Router</friendlyName></device></root>"
+    )
+    assert _parse_upnp_device_xml(sample_xml) == "Tenda Wireless-N Broadband Router"
+    assert _parse_mdns_ptr_answers(b"\x00" * 4) == []
 
     # Case 1: Vulnerable endpoint running Telnet (23) + outdated OpenSSH (CVE-2023-38606)
     vuln_dev = assess_device_security(

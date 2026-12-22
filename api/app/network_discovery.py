@@ -11,8 +11,11 @@ import logging
 import os
 import re
 import socket
+import struct
 import subprocess
 import sys
+import urllib.parse
+import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -593,6 +596,46 @@ def resolve_mac_vendor_and_type(mac: str, is_gateway: bool = False) -> tuple[str
     return ("Generic Network Host", "laptop")
 
 
+def format_discovered_device_name(
+    *,
+    vendor: str,
+    dev_type: str,
+    is_gateway: bool,
+    hostname: str = "",
+    ssdp_name: str = "",
+    is_private_mac: bool = False,
+) -> str:
+    """Build a clear, honest human-readable LAN device label without inventing brands."""
+    if is_gateway:
+        if ssdp_name:
+            return f"Main Router — {ssdp_name}"
+        if hostname:
+            return f"Router / Gateway — {hostname} ({vendor})"
+        if vendor and vendor != "Default Gateway":
+            return f"Router / Default Gateway ({vendor})"
+        return "Router / Default Gateway"
+
+    if dev_type == "router":
+        if ssdp_name:
+            return f"Sub-Router / Repeater — {ssdp_name}"
+        if hostname:
+            return f"{hostname} (Router / Repeater · {vendor})"
+        if vendor and vendor != "Default Gateway":
+            return f"Router / Repeater ({vendor})"
+        return "Secondary Router / Repeater"
+
+    if ssdp_name:
+        return ssdp_name if (not vendor or is_private_mac or vendor.lower() in ssdp_name.lower()) else f"{ssdp_name} ({vendor})"
+
+    if is_private_mac:
+        return f"{hostname} (Private MAC)" if hostname else "Phone / Tablet (Private MAC)"
+
+    if hostname:
+        return f"{hostname} ({vendor})"
+
+    return f"{vendor} Device"
+
+
 def get_primary_lan_ip() -> str:
     """Return host's primary non-loopback IPv4 address on LAN."""
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -640,6 +683,243 @@ def get_host_device_info() -> dict[str, Any]:
     }
 
 
+def _clean_device_label(raw: str, max_len: int = 64) -> str:
+    """Strip control characters and clamp untrusted LAN-advertised device labels."""
+    cleaned = re.sub(r"[\x00-\x1f\x7f]+", " ", raw or "").strip()
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    return cleaned[:max_len]
+
+
+def _parse_upnp_device_xml(xml_text: str) -> str:
+    """Safely extract manufacturer + friendlyName/modelName from bounded UPnP XML via regex (no XXE)."""
+    if not xml_text:
+        return ""
+    snippet = xml_text[:16384]
+
+    def _tag(name: str) -> str:
+        m = re.search(rf"<{name}>([^<]{{1,120}})</{name}>", snippet, flags=re.IGNORECASE)
+        return _clean_device_label(m.group(1), max_len=60) if m else ""
+
+    manufacturer = _tag("manufacturer")
+    friendly = _tag("friendlyName")
+    model = _tag("modelName")
+    label = friendly or model
+    if manufacturer and label:
+        if manufacturer.lower() in label.lower():
+            return _clean_device_label(label)
+        return _clean_device_label(f"{manufacturer} {label}")
+    return label or manufacturer
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
+        return None
+
+
+def _is_safe_ssdp_location_url(location_url: str) -> bool:
+    """Allow SSDP XML fetches only from plain HTTP URLs pointing directly to private non-loopback LAN IPs."""
+    try:
+        parsed = urllib.parse.urlparse(location_url.strip())
+        if parsed.scheme.lower() != "http" or not parsed.hostname:
+            return False
+        ip_obj = ipaddress.ip_address(parsed.hostname)
+        if ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_multicast or ip_obj.is_unspecified:
+            return False
+        if not ip_obj.is_private:
+            return False
+        if parsed.port is not None and not (1 <= parsed.port <= 65535):
+            return False
+        return True
+    except ValueError:
+        return False
+
+
+def discover_ssdp_names(local_ip: str, timeout: float = 0.65) -> dict[str, str]:
+    """Send a bounded SSDP M-SEARCH on the local LAN and return {ip: friendly_name} for UPnP devices."""
+    results: dict[str, str] = {}
+    if not _is_safe_lan_probe_ip(local_ip) or local_ip.startswith("127."):
+        return results
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
+    try:
+        sock.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 2)
+        sock.bind((local_ip, 0))
+        sock.settimeout(timeout)
+        msg = (
+            b"M-SEARCH * HTTP/1.1\r\n"
+            b"HOST: 239.255.255.250:1900\r\n"
+            b'MAN: "ssdp:discover"\r\n'
+            b"MX: 1\r\n"
+            b"ST: ssdp:all\r\n\r\n"
+        )
+        sock.sendto(msg, ("239.255.255.250", 1900))
+        locations: dict[str, str] = {}
+        while len(locations) < 16:
+            try:
+                data, addr = sock.recvfrom(2048)
+            except TimeoutError:
+                break
+            except OSError:
+                break
+            src_ip = addr[0]
+            if src_ip in locations or not _is_safe_lan_probe_ip(src_ip):
+                continue
+            for line in data.decode("utf-8", errors="ignore").splitlines():
+                if line.lower().startswith("location:"):
+                    loc = line.split(":", 1)[1].strip()
+                    if _is_safe_ssdp_location_url(loc):
+                        loc_host = urllib.parse.urlparse(loc).hostname
+                        if loc_host == src_ip:
+                            locations[src_ip] = loc
+                    break
+    except OSError:
+        return results
+    finally:
+        sock.close()
+
+    opener = urllib.request.build_opener(_NoRedirectHandler)
+    for src_ip, loc in locations.items():
+        try:
+            req = urllib.request.Request(loc, headers={"User-Agent": "Prohori-LAN-Discovery/1.0"})
+            with opener.open(req, timeout=0.6) as resp:
+                raw_xml = resp.read(16384).decode("utf-8", errors="ignore")
+            label = _parse_upnp_device_xml(raw_xml)
+            if label:
+                results[src_ip] = label
+        except Exception:
+            continue
+    return results
+
+
+def _build_mdns_ptr_query(ip: str) -> bytes:
+    rev = ".".join(reversed(ip.split("."))) + ".in-addr.arpa"
+    header = b"\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00"
+    question = b"".join(bytes([len(part)]) + part.encode("ascii") for part in rev.split(".")) + b"\x00"
+    return header + question + b"\x00\x0c\x80\x01"
+
+
+def _parse_mdns_ptr_answers(pkt: bytes) -> list[str]:
+    names: list[str] = []
+    if len(pkt) < 12:
+        return names
+    idx = 12
+    qd_count = struct.unpack("!H", pkt[4:6])[0]
+    an_count = struct.unpack("!H", pkt[6:8])[0]
+
+    def read_name(offset: int) -> tuple[str, int]:
+        parts: list[str] = []
+        jumped = False
+        orig = offset
+        steps = 0
+        while offset < len(pkt) and steps < 32:
+            steps += 1
+            length = pkt[offset]
+            if length == 0:
+                if not jumped:
+                    orig = offset + 1
+                break
+            if (length & 0xC0) == 0xC0:
+                if offset + 1 >= len(pkt):
+                    break
+                ptr = ((length & 0x3F) << 8) | pkt[offset + 1]
+                if ptr >= len(pkt):
+                    break
+                if not jumped:
+                    orig = offset + 2
+                jumped = True
+                offset = ptr
+            else:
+                if offset + 1 + length > len(pkt):
+                    break
+                parts.append(pkt[offset + 1 : offset + 1 + length].decode("utf-8", errors="ignore"))
+                offset += 1 + length
+        return ".".join(parts), orig
+
+    for _ in range(min(qd_count, 8)):
+        _, idx = read_name(idx)
+        idx += 4
+    for _ in range(min(an_count, 8)):
+        if idx >= len(pkt):
+            break
+        _, idx = read_name(idx)
+        if idx + 10 > len(pkt):
+            break
+        rtype, _, _, rdlen = struct.unpack("!HHIH", pkt[idx : idx + 10])
+        idx += 10
+        if rtype == 12 and idx + rdlen <= len(pkt):
+            target, _ = read_name(idx)
+            cleaned = _clean_device_label(target.removesuffix(".local"), max_len=60)
+            if cleaned:
+                names.append(cleaned)
+        idx += rdlen
+    return names
+
+
+def discover_mdns_names(ips: list[str], local_ip: str, timeout: float = 0.55) -> dict[str, str]:
+    """Query reverse-PTR mDNS names for LAN IPs (e.g., iPhones/Macs/Androids broadcasting .local)."""
+    results: dict[str, str] = {}
+    targets = [ip for ip in ips[:24] if _is_safe_lan_probe_ip(ip) and not ip.startswith("127.")]
+    if not targets or not _is_safe_lan_probe_ip(local_ip) or local_ip.startswith("127."):
+        return results
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.bind((local_ip, 0))
+        sock.settimeout(timeout)
+        for ip in targets:
+            try:
+                sock.sendto(_build_mdns_ptr_query(ip), ("224.0.0.251", 5353))
+            except OSError:
+                continue
+        while len(results) < len(targets):
+            try:
+                data, addr = sock.recvfrom(2048)
+            except TimeoutError:
+                break
+            except OSError:
+                break
+            src_ip = addr[0]
+            if src_ip in results or src_ip not in targets:
+                continue
+            answers = _parse_mdns_ptr_answers(data)
+            if answers:
+                results[src_ip] = answers[0]
+    except OSError:
+        return results
+    finally:
+        sock.close()
+    return results
+
+
+def _query_nbns_name_sync(ip: str, timeout: float = 0.25) -> str:
+    """Query NetBIOS Node Status (UDP 137) to recover Windows/Samba hostnames on local LAN."""
+    if not _is_safe_lan_probe_ip(ip) or ip.startswith("127."):
+        return ""
+    query = b"\x80\x94\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00 CKAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\x00\x00!\x00\x01"
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.settimeout(timeout)
+        sock.sendto(query, (ip, 137))
+        data, _ = sock.recvfrom(1024)
+        if len(data) < 57:
+            return ""
+        num_names = data[56]
+        offset = 57
+        for _ in range(min(num_names, 16)):
+            if offset + 18 > len(data):
+                break
+            raw_name = data[offset : offset + 15].decode("ascii", errors="ignore").strip()
+            suffix = data[offset + 15]
+            flags = struct.unpack("!H", data[offset + 16 : offset + 18])[0]
+            is_group = bool(flags & 0x8000)
+            if suffix == 0x00 and not is_group and raw_name:
+                return _clean_device_label(raw_name, max_len=48)
+            offset += 18
+    except Exception:
+        return ""
+    finally:
+        sock.close()
+    return ""
+
+
 def parse_system_arp_table() -> list[dict[str, str]]:
     """Parse ARP entries from the OS kernel ARP table."""
     try:
@@ -662,8 +942,13 @@ def parse_system_arp_table() -> list[dict[str, str]]:
                 ip, mac, arp_type = m.group(1), m.group(2).replace(":", "-").upper(), m.group(3).lower()
                 try:
                     ip_obj = ipaddress.ip_address(ip)
-                    # Exclude multicast and broadcast
-                    if ip_obj.is_multicast or ip.endswith(".255") or ip == "255.255.255.255" or mac == "FF-FF-FF-FF-FF-FF":
+                    # Exclude multicast, broadcast, and incomplete zero-MAC entries
+                    if (
+                        ip_obj.is_multicast
+                        or ip.endswith(".255")
+                        or ip == "255.255.255.255"
+                        or mac in ("FF-FF-FF-FF-FF-FF", "00-00-00-00-00-00")
+                    ):
                         continue
                     entries.append({
                         "interface": current_iface or "",
@@ -676,10 +961,11 @@ def parse_system_arp_table() -> list[dict[str, str]]:
     return entries
 
 
-async def sweep_local_subnet(subnet_prefix: str = "", timeout: float = 0.20) -> list[str]:
+async def sweep_local_subnet(subnet_prefix: str = "", timeout: float = 0.28) -> list[str]:
     """
     Rapidly sweep the local /24 subnet using non-invasive UDP/TCP probes.
-    This prompts the OS kernel to refresh the local ARP cache table so all active devices appear.
+    This prompts the OS kernel to refresh the local ARP cache table so active devices
+    (including routers, PCs, and awake phones) appear reliably.
     """
     if not subnet_prefix:
         local_ip = get_primary_lan_ip()
@@ -692,17 +978,18 @@ async def sweep_local_subnet(subnet_prefix: str = "", timeout: float = 0.20) -> 
     loop = asyncio.get_running_loop()
 
     async def probe_single(target_ip: str):
-        # 1. Send UDP packet to trigger kernel ARP lookup
-        try:
-            s_udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            s_udp.setblocking(False)
-            s_udp.sendto(b"", (target_ip, 5353))
-            s_udp.close()
-        except Exception:
-            pass
+        # 1. Send 1-byte UDP probes to trigger kernel ARP lookup across mDNS/NBNS ports
+        for udp_port in (5353, 137):
+            try:
+                s_udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                s_udp.setblocking(False)
+                s_udp.sendto(b"\x00", (target_ip, udp_port))
+                s_udp.close()
+            except Exception:
+                pass
 
-        # 2. Fast TCP connect to common service ports (80 HTTP, 445 SMB)
-        for port in (80, 445):
+        # 2. Fast TCP connect to common host/router/mobile ports (HTTP, HTTPS, SMB, Apple lockdownd)
+        for port in (80, 443, 445, 62078):
             s_tcp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             s_tcp.setblocking(False)
             try:
@@ -715,6 +1002,8 @@ async def sweep_local_subnet(subnet_prefix: str = "", timeout: float = 0.20) -> 
 
     tasks = [probe_single(f"{subnet_prefix}.{i}") for i in range(1, 255)]
     results = await asyncio.gather(*tasks, return_exceptions=True)
+    # Give OS ARP cache a short settle window for late wireless replies from phones/repeaters
+    await asyncio.sleep(0.25)
     return [r for r in results if isinstance(r, str) and r]
 
 
@@ -952,6 +1241,16 @@ def assess_device_security(
         )
         remediations_en.append("Change your router's default login password and keep its software updated.")
         remediations_bn.append("রাউটারের ডিফল্ট পাসওয়ার্ড পরিবর্তন করুন এবং সফটওয়্যার আপডেট রাখুন।")
+    elif dev_type == "router":
+        score += 10
+        reasons_en.append(
+            "This looks like a secondary Wi-Fi router or repeater — attackers also test default passwords on extra routers."
+        )
+        reasons_bn.append(
+            "এটি একটি অতিরিক্ত ওয়াই-ফাই রাউটার বা রিপিটার — হ্যাকাররা অতিরিক্ত রাউটারেও ডিফল্ট পাসওয়ার্ড পরীক্ষা করে।"
+        )
+        remediations_en.append("Change the sub-router/repeater admin password and keep its firmware updated.")
+        remediations_bn.append("অতিরিক্ত রাউটার বা রিপিটারের অ্যাডমিন পাসওয়ার্ড পরিবর্তন করুন এবং ফার্মওয়্যার আপডেট রাখুন।")
 
     if is_local_host:
         if non_internal_ports:
@@ -997,6 +1296,7 @@ def assess_device_security(
     high_value_port = any(int(p.get("port", 0)) in (21, 22, 23, 80, 445, 3306, 3389, 5432, 6379, 8000, 8080) for p in open_ports)
     is_attack_target = bool(
         is_gateway
+        or dev_type == "router"
         or (is_local_host and (len(open_ports) > 0 or alerts_as_target > 0))
         or alerts_as_target > 0
         or is_vulnerable
@@ -1090,19 +1390,29 @@ async def discover_lan_endpoints(active_port_scan: bool | None = None) -> list[d
             unique_entries.append(entry)
 
     probe_targets = unique_entries[:24] if run_active else []
+    target_ips = [entry["ip"] for entry in unique_entries]
     hostnames_task = asyncio.gather(*[_resolve_hostname_async(entry["ip"]) for entry in unique_entries])
     if run_active:
         host_ports_task = inspect_host_ports(local_ip)
         lan_ports_task = asyncio.gather(*[inspect_host_ports(entry["ip"]) for entry in probe_targets])
-        hostnames, host_open_ports, lan_ports_list = await asyncio.gather(
+        ssdp_task = asyncio.to_thread(discover_ssdp_names, local_ip)
+        mdns_task = asyncio.to_thread(discover_mdns_names, target_ips, local_ip)
+        nbns_task = asyncio.gather(*[asyncio.to_thread(_query_nbns_name_sync, ip) for ip in target_ips[:24]])
+        hostnames, host_open_ports, lan_ports_list, ssdp_names, mdns_names, nbns_names = await asyncio.gather(
             hostnames_task,
             host_ports_task,
             lan_ports_task,
+            ssdp_task,
+            mdns_task,
+            nbns_task,
         )
     else:
         hostnames = await hostnames_task
         host_open_ports = []
         lan_ports_list = []
+        ssdp_names = {}
+        mdns_names = {}
+        nbns_names = []
 
     # Include the Host Server machine with live inspected ports + risk profile
     discovered.append(
@@ -1128,18 +1438,20 @@ async def discover_lan_endpoints(active_port_scan: bool | None = None) -> list[d
         mac = entry["mac"]
         is_gw = (ip == gateway_ip)
         vendor, dev_type = resolve_mac_vendor_and_type(mac, is_gateway=is_gw)
+        nbns_name = nbns_names[idx] if idx < len(nbns_names) else ""
+        friendly_ssdp = ssdp_names.get(ip, "")
+        mdns_name = mdns_names.get(ip, "")
+        best_name = _clean_device_label(hostname or mdns_name or nbns_name, max_len=60)
+        is_private_mac = "Private / Randomized MAC" in vendor
 
-        if is_gw:
-            if hostname:
-                device_name = f"Router / Gateway — {hostname} ({vendor})"
-            elif vendor and vendor != "Default Gateway":
-                device_name = f"Router / Default Gateway ({vendor})"
-            else:
-                device_name = "Router / Default Gateway"
-        elif hostname:
-            device_name = f"{hostname} ({vendor})"
-        else:
-            device_name = f"{vendor} Device"
+        device_name = format_discovered_device_name(
+            vendor=vendor,
+            dev_type=dev_type,
+            is_gateway=is_gw,
+            hostname=best_name,
+            ssdp_name=friendly_ssdp,
+            is_private_mac=is_private_mac,
+        )
 
         ep_ports = lan_ports_list[idx] if idx < len(lan_ports_list) else []
         ep_status = "reachable" if (is_gw or len(ep_ports) > 0) else "detected"

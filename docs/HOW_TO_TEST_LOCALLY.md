@@ -20,6 +20,38 @@ Before you begin, make sure the following 3 free tools are installed on your com
 
 ---
 
+## ⚡ Fastest Fresh-Clone Setup (Recommended — Copy-Paste Only)
+
+If you are on **Windows**, you do **not** need to create `.venv`, run `pip`, or run `npm` manually — `.\start_all.bat` does everything automatically:
+
+```powershell
+# Standard fresh clone (first time only — skip if C:\prohori-ai already exists):
+cd C:\
+git clone https://github.com/rahat4528/prohori-ai.git
+cd C:\prohori-ai
+.\start_all.bat
+```
+
+*(Slow Wi-Fi? Download only the ~1.6 MB app files instead of the ~85 MiB full repo:)*
+```powershell
+cd C:\
+git clone --depth 1 --filter=blob:none --sparse https://github.com/rahat4528/prohori-ai.git
+cd C:\prohori-ai
+git sparse-checkout set api analyst knowledge sensors web scripts infra
+.\start_all.bat
+```
+
+When <http://127.0.0.1:3000> opens:
+- Click **Operator Sign-In**, press **`Ctrl+V`** (Windows auto-copies `PROHORI_API_KEY` to your clipboard), and click **Sign In**. *(Backup: run `notepad .env` inside `C:\prohori-ai` and copy everything after `PROHORI_API_KEY=`.)*
+- **Not asked for a key?** Your browser keeps an **8-hour `HttpOnly` session cookie** (`prohori_session`) while the Event API stays running. Sign out or open an Incognito window to test the login popup again.
+- **Already cloned before?** Run `cd C:\prohori-ai`, `.\run.ps1 -Stop`, `git pull`, then `.\start_all.bat`.
+
+*(Linux / macOS: clone and run `./start.sh` — it generates `.env` and prints a masked key hint.)*
+
+---
+
+## 🛠️ Manual Step-by-Step Setup (Optional — skip if you used `start_all.bat` above)
+
 ## 🚀 Step 1: Clone the GitHub Repository *(skip if already on your device)*
 
 If the repo is **already on your device**, skip `git clone` — just `cd` into the folder and run `git pull`. Otherwise, open your terminal (PowerShell, Command Prompt, or Terminal on Mac/Linux) and navigate to the directory where you want to keep the project:
@@ -61,7 +93,7 @@ pip install -r requirements.txt
 
 > ⚠️ **Placeholder trap:** Do **not** run `copy .env.example .env` / `cp .env.example .env`. `.env.example` contains placeholder values (`PROHORI_API_KEY=CHANGE_ME_GENERATE_RANDOM_KEY`) that cause the API and Discovery sensor to fail closed on startup.
 
-Instead, simply run `.\start_all.bat` (Windows) or `./start.sh` (Linux/macOS) in Step 5 — the launcher automatically generates `.env` with a strong random key (or heals a placeholder `.env` unless `DEMO_MODE=true`). After launching, copy `PROHORI_API_KEY=` from `.env` and paste it into **Operator Sign-In** at `http://127.0.0.1:3000`.
+Instead, simply run `.\start_all.bat` (Windows) or `./start.sh` (Linux/macOS) in Step 5 — the launcher automatically generates `.env` with a strong random key (or heals a placeholder `.env` unless `DEMO_MODE=true`). After launching on Windows, press **`Ctrl+V`** (auto-copied to clipboard) or copy `PROHORI_API_KEY=` from `.env` into **Operator Sign-In** at `http://127.0.0.1:3000`.
 
 > **Zero Cloud Keys Required**: The default configuration runs 100% locally in **Sovereign Mode** using our built-in Deterministic Offline RAG engine. You do NOT need any cloud LLM API keys to test.
 

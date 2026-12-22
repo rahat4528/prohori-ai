@@ -39,6 +39,44 @@ You can experience the complete Prohori AI detection, triage, and mitigation wor
 
 ---
 
+## 🚀 Fresh GitHub Clone — Simple Copy-Paste Guide (New PC)
+
+Install these 3 tools once: **Python 3.12 or 3.13** from [python.org](https://www.python.org/downloads/) (tick **"Add python.exe to PATH"**), **Node.js 22 LTS (`>=22.12`)** from [nodejs.org](https://nodejs.org/), and **Git** from [git-scm.com](https://git-scm.com/). Then open **PowerShell** and paste **one** block:
+
+**1. Standard fresh clone (Windows PowerShell):**
+```powershell
+cd C:\
+git clone https://github.com/rahat4528/prohori-ai.git
+cd C:\prohori-ai
+.\start_all.bat
+```
+
+**Fast clone if Wi-Fi is slow (~1.6 MB app files only instead of ~85 MiB full repo):**
+```powershell
+cd C:\
+git clone --depth 1 --filter=blob:none --sparse https://github.com/rahat4528/prohori-ai.git
+cd C:\prohori-ai
+git sparse-checkout set api analyst knowledge sensors web scripts infra
+.\start_all.bat
+```
+
+*(Linux / macOS: `git clone https://github.com/rahat4528/prohori-ai.git && cd prohori-ai && ./start.sh`)*
+
+**2. Sign in when the browser opens `http://127.0.0.1:3000`:**
+- Do **not** copy `.env.example` — `.\start_all.bat` creates `.env` with a fresh random `PROHORI_API_KEY` automatically, installs Python & web packages, starts all 5 services, and **auto-copies the key to your Windows clipboard**.
+- Click **Operator Sign-In**, press **`Ctrl+V`**, and click **Sign In**. *(If you ever need the key again: run `notepad .env` inside `C:\prohori-ai` and copy the text after `PROHORI_API_KEY=`.)*
+- **Not asked for a key?** If you already signed in on that running API instance, your browser keeps an **8-hour `HttpOnly` session cookie** (`prohori_session`). Click **Sign Out** (or restart the API / open Incognito) to see the sign-in dialog again.
+
+**3. Already cloned on this PC? (Skip `git clone`):**
+```powershell
+cd C:\prohori-ai
+.\run.ps1 -Stop
+git pull
+.\start_all.bat
+```
+
+---
+
 ## 🧭 Master Documentation & Repository Index
 
 Everything about Prohori AI — from clean PC setup to deep engineering architecture, deployment topology, and pitch materials — is comprehensively documented:
@@ -301,7 +339,7 @@ Windows 10/11 with the built-in PowerShell 5.1 is the primary, best-tested path.
    - **Windows Firewall prompt:** loopback mode (`127.0.0.1`) needs no inbound LAN access. If you explicitly opt into LAN mode (`.\run.ps1 -Lan` on trusted networks only), allow **Private networks** (leave Public unticked).
 
 **5. Sign in:**
-   The browser opens <http://127.0.0.1:3000>. Click **Operator Sign-In**, open `C:\prohori-ai\.env` in Notepad (`notepad .env` from the project folder), copy everything after `PROHORI_API_KEY=`, and paste it into the sign-in dialog. Live telemetry remains locked until signed in — that is expected fail-closed behavior. Never commit `.env` or share the key.
+   The browser opens <http://127.0.0.1:3000>. On Windows, `start_all.bat` **auto-copies `PROHORI_API_KEY` to your clipboard** — click **Operator Sign-In**, press **`Ctrl+V`**, and click **Sign In**. *(Backup: run `notepad .env` in `C:\prohori-ai` and copy everything after `PROHORI_API_KEY=`.)* If the browser was already signed in during the same API session, it keeps an **8-hour `HttpOnly` session cookie** until you click **Sign Out** or restart the API. Live telemetry stays locked until signed in — that is expected fail-closed behavior. Never commit `.env` or share the key.
 
 **6. Ports (all loopback `127.0.0.1` by default):**
 
@@ -326,7 +364,7 @@ if (Test-Path ".git") { git pull } elseif (Test-Path "prohori-ai\.git") { cd pro
 > 💡 **What this line does automatically:**
 > - Detects whether you are already inside `prohori-ai`, in the parent directory (`<your-home-folder>`), or starting on a clean computer.
 > - Automatically clones or pulls the latest code.
-> - Enters the project root folder and executes `start_all.bat` seamlessly (requires Python 3.11–3.13 and Node.js 22 LTS `>=22.12` or `^20.19`; first run creates `.env` with a random key — paste `PROHORI_API_KEY` from `.env` into **Operator Sign-In**).
+> - Enters the project root folder and executes `start_all.bat` seamlessly (requires Python 3.11–3.13 and Node.js 22 LTS `>=22.12` or `^20.19`; first run creates `.env` with a random key and auto-copies it to your clipboard — press **`Ctrl+V`** in **Operator Sign-In**).
 
 ---
 

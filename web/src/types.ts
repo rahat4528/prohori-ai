@@ -99,6 +99,7 @@ export interface DeviceVulnerability {
 export interface ConnectedDevice {
   device_id: string;
   device_name: string;
+  device_model?: string;
   detected_name?: string;
   custom_label?: string;
   ip_address: string;

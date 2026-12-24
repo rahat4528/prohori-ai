@@ -138,6 +138,7 @@ class DeviceRegisterRequest(BaseModel):
     """Client device registration request."""
     device_id: str = Field(..., min_length=1, max_length=120, description="Unique persistent client device identifier")
     device_name: str | None = Field(default=None, max_length=160, description="Human readable device name/platform")
+    device_model: str | None = Field(default=None, max_length=120, description="Resolved hardware/phone model if known")
     user_agent: str | None = Field(default=None, max_length=512, description="Client User-Agent string")
 
 

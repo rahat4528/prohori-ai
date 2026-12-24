@@ -5,7 +5,7 @@ import { SelectedAlertPanel, type AuditConfirmation } from "./components/Selecte
 import { NotFoundPage } from "./components/NotFoundPage";
 import { AuthDialog } from "./components/AuthDialog";
 import type { SecurityEvent, Incident, ConnectedDevice } from "./types";
-import { getDeviceId, getDeviceName } from "./utils/deviceInfo";
+import { getDeviceId, getDeviceName, getResolvedDeviceInfo } from "./utils/deviceInfo";
 import { Shield, Lock, Cpu, BookOpen, ShieldAlert, Sparkles, AlertTriangle } from "lucide-react";
 
 const AuditLogDrawer = lazy(() =>
@@ -382,7 +382,7 @@ export const App: React.FC = () => {
           setWsConnected(true);
           setBackendOffline(false);
 
-          // Register client device session immediately on connect
+          // Register client device session immediately on connect, then refine if Client Hints reveals phone/PC model
           try {
             ws.send(
               JSON.stringify({
@@ -392,6 +392,21 @@ export const App: React.FC = () => {
                 user_agent: navigator.userAgent
               })
             );
+            getResolvedDeviceInfo()
+              .then((resolved) => {
+                if (resolved.deviceModel && ws.readyState === WebSocket.OPEN) {
+                  ws.send(
+                    JSON.stringify({
+                      type: "register_device",
+                      device_id: currentDeviceId,
+                      device_name: resolved.deviceName,
+                      device_model: resolved.deviceModel,
+                      user_agent: navigator.userAgent
+                    })
+                  );
+                }
+              })
+              .catch(() => {});
           } catch {}
 
           // Establish periodic heartbeat every 15s to prevent idle socket timeouts

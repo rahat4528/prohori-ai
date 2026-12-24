@@ -302,6 +302,7 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["X-XSS-Protection"] = "1; mode=block"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+        response.headers["Accept-CH"] = "Sec-CH-UA-Model, Sec-CH-UA-Platform, Sec-CH-UA-Platform-Version"
         response.headers["Permissions-Policy"] = "geolocation=(), camera=(), microphone=()"
         path = request.url.path
         if any(path.startswith(p) for p in self._DOC_PATHS):
@@ -1131,12 +1132,14 @@ async def register_device_http(
     """Registers a client device session over HTTP."""
     client_ip = extract_client_ip(request, default_host="127.0.0.1")
     ua = payload.user_agent or request.headers.get("user-agent", "")
+    sec_ch_model = (request.headers.get("sec-ch-ua-model") or "").strip().strip('"')
 
     device = await ws_manager.register_device_http(
         device_id=payload.device_id,
         device_name=payload.device_name,
         client_ip=client_ip,
-        user_agent=ua
+        user_agent=ua,
+        device_model=payload.device_model or sec_ch_model,
     )
     return {
         "status": "ok",
@@ -1154,6 +1157,7 @@ async def event_stream(websocket: WebSocket):
 
     client_ip = extract_client_ip(websocket, default_host="127.0.0.1")
     user_agent = websocket.headers.get("user-agent", "")
+    ws_ch_model = (websocket.headers.get("sec-ch-ua-model") or "").strip().strip('"')
 
     await ws_manager.connect(websocket, client_ip=client_ip, user_agent=user_agent)
     try:
@@ -1173,7 +1177,8 @@ async def event_stream(websocket: WebSocket):
                         device_id=msg.get("device_id"),
                         device_name=msg.get("device_name"),
                         client_ip=client_ip,
-                        user_agent=msg.get("user_agent") or user_agent
+                        user_agent=msg.get("user_agent") or user_agent,
+                        device_model=msg.get("device_model") or ws_ch_model,
                     )
                 elif mtype == "heartbeat":
                     await ws_manager.heartbeat(websocket, device_id=msg.get("device_id"))

@@ -569,6 +569,238 @@ OUI_DATABASE: dict[str, tuple[str, str]] = {
 }
 
 
+_GENERIC_HARDWARE_STRINGS: frozenset[str] = frozenset({
+    "",
+    "system manufacturer",
+    "system product name",
+    "system family",
+    "to be filled by o.e.m.",
+    "to be filled by o.e.m",
+    "default string",
+    "not specified",
+    "not available",
+    "unknown",
+    "none",
+    "oem",
+    "sku",
+    "invalid",
+    "0",
+    "k",
+    "android",
+    "linux",
+    "mobile",
+    "windows",
+})
+
+_KNOWN_MOBILE_MODELS: dict[str, str] = {
+    # Realme
+    "RMX3085": "Realme 8",
+    "RMX3081": "Realme 8 Pro",
+    "RMX3241": "Realme 8 5G",
+    "RMX3151": "Realme 8i",
+    "RMX3261": "Realme C21Y",
+    "RMX3201": "Realme C21",
+    "RMX2001": "Realme 6",
+    "RMX2151": "Realme 7",
+    "RMX3360": "Realme GT Master",
+    "RMX3393": "Realme 9 Pro+",
+    "RMX3491": "Realme 9i",
+    "RMX3630": "Realme 10",
+    "RMX3710": "Realme C55",
+    "RMX3741": "Realme 11 Pro+",
+    "RMX3760": "Realme C53",
+    "RMX3830": "Realme C67",
+    "RMX3867": "Realme 12 Pro+",
+    # Samsung Galaxy
+    "SM-S928": "Samsung Galaxy S24 Ultra",
+    "SM-S926": "Samsung Galaxy S24+",
+    "SM-S921": "Samsung Galaxy S24",
+    "SM-S918": "Samsung Galaxy S23 Ultra",
+    "SM-S908": "Samsung Galaxy S22 Ultra",
+    "SM-A556": "Samsung Galaxy A55",
+    "SM-A546": "Samsung Galaxy A54",
+    "SM-A536": "Samsung Galaxy A53",
+    "SM-A356": "Samsung Galaxy A35",
+    "SM-A346": "Samsung Galaxy A34",
+    "SM-A256": "Samsung Galaxy A25",
+    "SM-A155": "Samsung Galaxy A15",
+    "SM-A156": "Samsung Galaxy A15 5G",
+    "SM-A145": "Samsung Galaxy A14",
+    "SM-A146": "Samsung Galaxy A14 5G",
+    "SM-M346": "Samsung Galaxy M34",
+    "SM-M146": "Samsung Galaxy M14",
+    # Xiaomi / Redmi / POCO
+    "23021RAA2Y": "Redmi Note 12",
+    "23021RAAEG": "Redmi Note 12",
+    "22101316G": "Redmi Note 12 Pro",
+    "2312DRA50G": "Redmi Note 13 Pro",
+    "23129RA5FL": "Redmi Note 13",
+    "2201117TY": "Redmi Note 11",
+    "2201117TG": "Redmi Note 11",
+    "M2101K6G": "Redmi Note 10 Pro",
+    "2209116AG": "Redmi Note 10 Pro",
+    "2109119DG": "Xiaomi 11 Lite 5G NE",
+    # Apple internal model identifiers (mDNS / sysctl)
+    "IPHONE17,1": "iPhone 16 Pro",
+    "IPHONE17,2": "iPhone 16 Pro Max",
+    "IPHONE17,3": "iPhone 16",
+    "IPHONE17,4": "iPhone 16 Plus",
+    "IPHONE16,1": "iPhone 15 Pro",
+    "IPHONE16,2": "iPhone 15 Pro Max",
+    "IPHONE15,4": "iPhone 15",
+    "IPHONE15,5": "iPhone 15 Plus",
+    "IPHONE15,2": "iPhone 14 Pro",
+    "IPHONE15,3": "iPhone 14 Pro Max",
+    "IPHONE14,7": "iPhone 14",
+    "IPHONE14,8": "iPhone 14 Plus",
+    "IPHONE14,2": "iPhone 13 Pro",
+    "IPHONE14,3": "iPhone 13 Pro Max",
+    "IPHONE14,5": "iPhone 13",
+    "IPHONE13,2": "iPhone 12",
+    "IPHONE13,3": "iPhone 12 Pro",
+    "IPHONE13,4": "iPhone 12 Pro Max",
+    "IPHONE12,1": "iPhone 11",
+    "IPHONE12,3": "iPhone 11 Pro",
+    "IPHONE12,5": "iPhone 11 Pro Max",
+}
+
+
+def resolve_known_device_model(raw_token: str) -> str:
+    """Resolve an observed phone, tablet, or Apple hardware identifier to a friendly model name."""
+    token = _clean_device_label(str(raw_token or "").strip().strip('"').strip("'"), max_len=80)
+    if not token or token.lower() in _GENERIC_HARDWARE_STRINGS:
+        return ""
+    upper = token.upper()
+    if upper in _KNOWN_MOBILE_MODELS:
+        return _KNOWN_MOBILE_MODELS[upper]
+    for prefix, friendly in _KNOWN_MOBILE_MODELS.items():
+        if len(prefix) >= 6 and upper.startswith(prefix):
+            return friendly
+    if re.match(r"^RMX\d{4}[A-Z]?$", upper):
+        return f"Realme {upper}"
+    if re.match(r"^SM-[A-Z0-9]{4,8}$", upper):
+        return f"Samsung {upper}"
+    if re.match(r"^(?:MACBOOKPRO|MACBOOKAIR|MACBOOK)\d", upper):
+        return "MacBook Pro" if "PRO" in upper else ("MacBook Air" if "AIR" in upper else "MacBook")
+    if re.match(r"^MAC\d+,\d+$", upper):
+        return "Apple Mac"
+    if re.match(r"^IPHONE\d+,\d+$", upper):
+        return "Apple iPhone"
+    if re.match(r"^IPAD\d+,\d+$", upper):
+        return "Apple iPad"
+    return token
+
+
+def extract_device_model(user_agent: str = "", client_hint_model: str = "") -> str:
+    """Extract an actual PC or phone model from browser Client Hints or User-Agent when present."""
+    hint = resolve_known_device_model(client_hint_model)
+    if hint:
+        return hint
+    if not user_agent:
+        return ""
+    for model_code, friendly in _KNOWN_MOBILE_MODELS.items():
+        if "," not in model_code and re.search(rf"\b{re.escape(model_code)}\b", user_agent, flags=re.IGNORECASE):
+            return friendly
+    m_rmx = re.search(r"\b(RMX\d{4}[A-Z]?)\b", user_agent, flags=re.IGNORECASE)
+    if m_rmx:
+        return f"Realme {m_rmx.group(1).upper()}"
+    m_named = re.search(
+        r"\b((?:Pixel|Redmi|POCO|OnePlus|Nothing Phone|Infinix|TECNO|vivo|iQOO|OPPO|moto)\s+[A-Za-z0-9 +\-]{1,22}?)(?:\s+Build/|;|\))",
+        user_agent,
+        flags=re.IGNORECASE,
+    )
+    if m_named:
+        candidate = m_named.group(1).strip()
+        if candidate.lower() not in _GENERIC_HARDWARE_STRINGS:
+            return candidate
+    m_sm = re.search(r"\b(SM-[A-Z0-9]{4,8})\b", user_agent)
+    if m_sm:
+        return resolve_known_device_model(m_sm.group(1))
+    return ""
+
+
+def get_host_hardware_model() -> tuple[str, str]:
+    """Read local PC/Mac manufacturer and actual hardware model from the OS SMBIOS/DMI tables."""
+    mfg = ""
+    product = ""
+    family = ""
+    try:
+        if os.name == "nt":
+            import winreg
+
+            with winreg.OpenKey(
+                winreg.HKEY_LOCAL_MACHINE,
+                r"HARDWARE\DESCRIPTION\System\BIOS",
+            ) as key:
+                for val_name, slot in (
+                    ("SystemManufacturer", "mfg"),
+                    ("SystemProductName", "product"),
+                    ("SystemFamily", "family"),
+                ):
+                    try:
+                        raw_val, _ = winreg.QueryValueEx(key, val_name)
+                        cleaned = _clean_device_label(str(raw_val or ""), max_len=72)
+                        if cleaned.lower() in _GENERIC_HARDWARE_STRINGS:
+                            cleaned = ""
+                        if slot == "mfg":
+                            mfg = cleaned
+                        elif slot == "product":
+                            product = cleaned
+                        else:
+                            family = cleaned
+                    except OSError:
+                        pass
+        elif sys.platform == "darwin":
+            out = subprocess.check_output(["sysctl", "-n", "hw.model"], text=True, timeout=1.5, errors="ignore")
+            raw_mac = _clean_device_label(out, max_len=64)
+            return ("Apple", resolve_known_device_model(raw_mac) or raw_mac)
+        else:
+            dmi = Path("/sys/class/dmi/id")
+            if (dmi / "sys_vendor").exists():
+                v = _clean_device_label((dmi / "sys_vendor").read_text(encoding="utf-8", errors="ignore"), max_len=48)
+                if v.lower() not in _GENERIC_HARDWARE_STRINGS:
+                    mfg = v
+            if (dmi / "product_name").exists():
+                p = _clean_device_label((dmi / "product_name").read_text(encoding="utf-8", errors="ignore"), max_len=72)
+                if p.lower() not in _GENERIC_HARDWARE_STRINGS:
+                    product = p
+            if not product and (dmi / "product_family").exists():
+                f = _clean_device_label((dmi / "product_family").read_text(encoding="utf-8", errors="ignore"), max_len=72)
+                if f.lower() not in _GENERIC_HARDWARE_STRINGS:
+                    family = f
+    except Exception as exc:
+        logger.debug("OS hardware model lookup skipped: %s", exc)
+
+    chosen = product or family
+    if not chosen and mfg:
+        return (mfg, "")
+    if not chosen:
+        return ("", "")
+
+    # Lenovo SMBIOS often puts an internal SKU in SystemProductName and the marketing name in SystemFamily
+    if family and len(chosen) <= 10 and len(family) > len(chosen) and not family.lower().startswith("103c_"):
+        chosen = family
+
+    # Shorten noisy verbose vendors like "ASUSTeK COMPUTER INC." or "Dell Inc." / "LENOVO"
+    short_mfg = mfg
+    if "asus" in mfg.lower():
+        short_mfg = "ASUS"
+    elif "lenovo" in mfg.lower():
+        short_mfg = "Lenovo"
+    elif mfg.lower().startswith("dell"):
+        short_mfg = "Dell"
+    elif "hewlett" in mfg.lower() or mfg.upper() == "HP":
+        short_mfg = "HP"
+    elif "acer" in mfg.lower():
+        short_mfg = "Acer"
+    elif "micro-star" in mfg.lower() or mfg.upper() == "MSI":
+        short_mfg = "MSI"
+
+    if short_mfg and short_mfg.lower() not in chosen.lower():
+        return (short_mfg, _clean_device_label(f"{short_mfg} {chosen}", max_len=76))
+    return (short_mfg or mfg, chosen)
+
+
 def is_locally_administered_mac(mac: str) -> bool:
     """Detect if MAC address is locally administered (IEEE 802 randomized privacy address used by iOS & Android)."""
     try:
@@ -604,9 +836,13 @@ def format_discovered_device_name(
     hostname: str = "",
     ssdp_name: str = "",
     is_private_mac: bool = False,
+    device_model: str = "",
 ) -> str:
-    """Build a clear, honest human-readable LAN device label without inventing brands."""
+    """Build a clear, honest human-readable LAN device label preferring actual hardware models."""
+    resolved_model = resolve_known_device_model(device_model) if device_model else ""
     if is_gateway:
+        if resolved_model:
+            return f"Main Router — {resolved_model}"
         if ssdp_name:
             return f"Main Router — {ssdp_name}"
         if hostname:
@@ -616,6 +852,8 @@ def format_discovered_device_name(
         return "Router / Default Gateway"
 
     if dev_type == "router":
+        if resolved_model:
+            return f"Sub-Router / Repeater — {resolved_model}"
         if ssdp_name:
             return f"Sub-Router / Repeater — {ssdp_name}"
         if hostname:
@@ -623,6 +861,11 @@ def format_discovered_device_name(
         if vendor and vendor != "Default Gateway":
             return f"Router / Repeater ({vendor})"
         return "Secondary Router / Repeater"
+
+    if resolved_model:
+        if hostname and hostname.lower() not in resolved_model.lower() and not is_private_mac:
+            return f"{resolved_model} ({hostname})"
+        return resolved_model
 
     if ssdp_name:
         return ssdp_name if (not vendor or is_private_mac or vendor.lower() in ssdp_name.lower()) else f"{ssdp_name} ({vendor})"
@@ -672,14 +915,17 @@ def get_default_gateway_ip() -> str | None:
 
 
 def get_host_device_info() -> dict[str, Any]:
-    """Return local host machine identity."""
+    """Return local host machine identity enriched with its actual OS hardware model."""
     local_ip = get_primary_lan_ip()
     hostname = socket.gethostname()
+    manufacturer, hw_model = get_host_hardware_model()
     return {
         "ip": local_ip,
         "hostname": hostname,
-        "device_name": f"{hostname} (Host Server)",
-        "device_type": "server"
+        "manufacturer": manufacturer,
+        "device_model": hw_model,
+        "device_name": f"{hw_model} ({hostname})" if hw_model else f"{hostname} (Host Server)",
+        "device_type": "server",
     }
 
 
@@ -691,7 +937,7 @@ def _clean_device_label(raw: str, max_len: int = 64) -> str:
 
 
 def _parse_upnp_device_xml(xml_text: str) -> str:
-    """Safely extract manufacturer + friendlyName/modelName from bounded UPnP XML via regex (no XXE)."""
+    """Safely extract manufacturer + friendlyName/modelName/modelNumber from bounded UPnP XML via regex (no XXE)."""
     if not xml_text:
         return ""
     snippet = xml_text[:16384]
@@ -703,12 +949,43 @@ def _parse_upnp_device_xml(xml_text: str) -> str:
     manufacturer = _tag("manufacturer")
     friendly = _tag("friendlyName")
     model = _tag("modelName")
+    model_num = _tag("modelNumber")
     label = friendly or model
+    if model_num and model_num.lower() not in (label or "").lower():
+        if not label:
+            label = model_num
+        elif len(model_num) <= 20 and not any(tok in label.lower() for tok in model_num.lower().split()):
+            label = _clean_device_label(f"{label} {model_num}", max_len=60)
     if manufacturer and label:
         if manufacturer.lower() in label.lower():
             return _clean_device_label(label)
         return _clean_device_label(f"{manufacturer} {label}")
     return label or manufacturer
+
+
+def _probe_http_device_title_sync(ip: str, ports: list[dict[str, Any]], timeout: float = 0.5) -> str:
+    """Extract a concrete device/router title from an open local LAN HTTP admin UI (bounded, no redirects)."""
+    if not _is_safe_lan_probe_ip(ip) or ip.startswith("127."):
+        return ""
+    open_port_nums = [int(p.get("port", 0)) for p in ports if p.get("port") in (80, 8080)]
+    if not open_port_nums:
+        return ""
+    opener = urllib.request.build_opener(_NoRedirectHandler)
+    ignored = {"login", "home", "index", "welcome", "error", "404", "403", "router", "admin"}
+    for port in open_port_nums[:2]:
+        try:
+            url = f"http://{ip}:{port}/" if port != 80 else f"http://{ip}/"
+            req = urllib.request.Request(url, headers={"User-Agent": "Prohori-LAN-Discovery/1.0"})
+            with opener.open(req, timeout=timeout) as resp:
+                html = resp.read(8192).decode("utf-8", errors="ignore")
+            m = re.search(r"<title[^>]*>([^<]{2,80})</title>", html, flags=re.IGNORECASE)
+            if m:
+                title = _clean_device_label(m.group(1), max_len=60)
+                if title and title.lower() not in ignored:
+                    return title
+        except Exception:
+            continue
+    return ""
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -854,34 +1131,164 @@ def _parse_mdns_ptr_answers(pkt: bytes) -> list[str]:
     return names
 
 
+def _build_mdns_service_query(service_name: str) -> bytes:
+    header = b"\x00\x00\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00"
+    question = b"".join(bytes([len(p)]) + p.encode("ascii") for p in service_name.split(".")) + b"\x00"
+    return header + question + b"\x00\x0c\x80\x01"
+
+
+def _parse_mdns_packet_info(pkt: bytes) -> dict[str, str]:
+    """Extract PTR hostnames, SRV instance/target names, and TXT model/fn metadata from an mDNS response."""
+    info: dict[str, str] = {}
+    if len(pkt) < 12:
+        return info
+    idx = 12
+    qd_count = struct.unpack("!H", pkt[4:6])[0]
+    an_count = struct.unpack("!H", pkt[6:8])[0]
+    ns_count = struct.unpack("!H", pkt[8:10])[0]
+    ar_count = struct.unpack("!H", pkt[10:12])[0]
+
+    def read_name(offset: int) -> tuple[str, int]:
+        parts: list[str] = []
+        jumped = False
+        orig = offset
+        steps = 0
+        while offset < len(pkt) and steps < 32:
+            steps += 1
+            length = pkt[offset]
+            if length == 0:
+                if not jumped:
+                    orig = offset + 1
+                break
+            if (length & 0xC0) == 0xC0:
+                if offset + 1 >= len(pkt):
+                    break
+                ptr = ((length & 0x3F) << 8) | pkt[offset + 1]
+                if ptr >= len(pkt):
+                    break
+                if not jumped:
+                    orig = offset + 2
+                jumped = True
+                offset = ptr
+            else:
+                if offset + 1 + length > len(pkt):
+                    break
+                parts.append(pkt[offset + 1 : offset + 1 + length].decode("utf-8", errors="ignore"))
+                offset += 1 + length
+        return ".".join(parts), orig
+
+    for _ in range(min(qd_count, 8)):
+        _, idx = read_name(idx)
+        idx += 4
+
+    for _ in range(min(an_count + ns_count + ar_count, 24)):
+        if idx >= len(pkt):
+            break
+        rr_name, idx = read_name(idx)
+        if idx + 10 > len(pkt):
+            break
+        rtype, _, _, rdlen = struct.unpack("!HHIH", pkt[idx : idx + 10])
+        idx += 10
+        rdata_end = min(idx + rdlen, len(pkt))
+        if rtype == 12 and rdata_end <= len(pkt):
+            target, _ = read_name(idx)
+            cleaned = _clean_device_label(target.removesuffix(".local"), max_len=60)
+            if cleaned and "hostname" not in info:
+                # Avoid raw service types when capturing device names
+                if not cleaned.startswith("_"):
+                    short = cleaned.split("._")[0].strip()
+                    if short:
+                        info["hostname"] = short
+        elif rtype == 33 and idx + 6 < rdata_end:
+            target, _ = read_name(idx + 6)
+            cleaned = _clean_device_label(target.removesuffix(".local"), max_len=60)
+            if cleaned and "hostname" not in info:
+                info["hostname"] = cleaned
+            instance_part = _clean_device_label(rr_name.split("._")[0], max_len=60)
+            if instance_part and "instance" not in info:
+                info["instance"] = instance_part
+        elif rtype == 16 and idx < rdata_end:
+            pos = idx
+            while pos < rdata_end:
+                tlen = pkt[pos]
+                pos += 1
+                if pos + tlen > rdata_end:
+                    break
+                kv = pkt[pos : pos + tlen].decode("utf-8", errors="ignore")
+                pos += tlen
+                if "=" in kv:
+                    k, v = kv.split("=", 1)
+                    kl = k.strip().lower()
+                    val = _clean_device_label(v, max_len=60)
+                    if not val:
+                        continue
+                    if kl in ("model", "md", "am"):
+                        info["model"] = resolve_known_device_model(val) or val
+                    elif kl in ("fn", "n") and "friendly" not in info:
+                        info["friendly"] = val
+        idx = rdata_end
+    return info
+
+
 def discover_mdns_names(ips: list[str], local_ip: str, timeout: float = 0.55) -> dict[str, str]:
-    """Query reverse-PTR mDNS names for LAN IPs (e.g., iPhones/Macs/Androids broadcasting .local)."""
+    """Query reverse-PTR & DNS-SD service TXT models via mDNS (iPhone/Mac/Android/Cast models)."""
     results: dict[str, str] = {}
     targets = [ip for ip in ips[:24] if _is_safe_lan_probe_ip(ip) and not ip.startswith("127.")]
     if not targets or not _is_safe_lan_probe_ip(local_ip) or local_ip.startswith("127."):
         return results
-    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_UDP)
     try:
-        sock.bind((local_ip, 0))
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            sock.bind((local_ip, 0))
+        except OSError:
+            sock.bind(("", 0))
+        try:
+            mreq = struct.pack("=4s4s", socket.inet_aton("224.0.0.251"), socket.inet_aton(local_ip))
+            sock.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, mreq)
+        except OSError:
+            pass
         sock.settimeout(timeout)
         for ip in targets:
             try:
                 sock.sendto(_build_mdns_ptr_query(ip), ("224.0.0.251", 5353))
             except OSError:
                 continue
-        while len(results) < len(targets):
+        for svc in (
+            "_device-info._tcp.local",
+            "_companion-link._tcp.local",
+            "_airplay._tcp.local",
+            "_googlecast._tcp.local",
+            "_smb._tcp.local",
+        ):
             try:
-                data, addr = sock.recvfrom(2048)
+                sock.sendto(_build_mdns_service_query(svc), ("224.0.0.251", 5353))
+            except OSError:
+                continue
+        per_ip: dict[str, dict[str, str]] = {}
+        while len(per_ip) < len(targets) + 4:
+            try:
+                data, addr = sock.recvfrom(4096)
             except TimeoutError:
                 break
             except OSError:
                 break
             src_ip = addr[0]
-            if src_ip in results or src_ip not in targets:
+            if src_ip == local_ip or src_ip not in targets:
                 continue
-            answers = _parse_mdns_ptr_answers(data)
-            if answers:
-                results[src_ip] = answers[0]
+            parsed = _parse_mdns_packet_info(data)
+            if not parsed:
+                continue
+            merged = per_ip.setdefault(src_ip, {})
+            for key, val in parsed.items():
+                if val and key not in merged:
+                    merged[key] = val
+        for src_ip, info in per_ip.items():
+            best = info.get("model") or info.get("friendly") or info.get("instance") or info.get("hostname") or ""
+            if info.get("model") and info.get("friendly") and info["model"].lower() not in info["friendly"].lower():
+                best = f"{info['model']} ({info['friendly']})"
+            if best:
+                results[src_ip] = _clean_device_label(best, max_len=64)
     except OSError:
         return results
     finally:
@@ -1392,36 +1799,53 @@ async def discover_lan_endpoints(active_port_scan: bool | None = None) -> list[d
     probe_targets = unique_entries[:24] if run_active else []
     target_ips = [entry["ip"] for entry in unique_entries]
     hostnames_task = asyncio.gather(*[_resolve_hostname_async(entry["ip"]) for entry in unique_entries])
+    # Passive broadcast identity lookups (SSDP/mDNS) identify router/phone models without TCP port probing
+    ssdp_task = asyncio.to_thread(discover_ssdp_names, local_ip, 0.55 if run_active else 0.35)
+    mdns_task = asyncio.to_thread(discover_mdns_names, target_ips, local_ip, 0.55 if run_active else 0.35)
     if run_active:
         host_ports_task = inspect_host_ports(local_ip)
         lan_ports_task = asyncio.gather(*[inspect_host_ports(entry["ip"]) for entry in probe_targets])
-        ssdp_task = asyncio.to_thread(discover_ssdp_names, local_ip)
-        mdns_task = asyncio.to_thread(discover_mdns_names, target_ips, local_ip)
         nbns_task = asyncio.gather(*[asyncio.to_thread(_query_nbns_name_sync, ip) for ip in target_ips[:24]])
-        hostnames, host_open_ports, lan_ports_list, ssdp_names, mdns_names, nbns_names = await asyncio.gather(
+        hostnames, ssdp_names, mdns_names, host_open_ports, lan_ports_list, nbns_names = await asyncio.gather(
             hostnames_task,
-            host_ports_task,
-            lan_ports_task,
             ssdp_task,
             mdns_task,
+            host_ports_task,
+            lan_ports_task,
             nbns_task,
         )
     else:
-        hostnames = await hostnames_task
+        hostnames, ssdp_names, mdns_names = await asyncio.gather(hostnames_task, ssdp_task, mdns_task)
         host_open_ports = []
         lan_ports_list = []
-        ssdp_names = {}
-        mdns_names = {}
         nbns_names = []
 
-    # Include the Host Server machine with live inspected ports + risk profile
+    http_titles: list[str] = [""] * len(unique_entries)
+    if run_active:
+        http_titles = list(
+            await asyncio.gather(
+                *[
+                    asyncio.to_thread(
+                        _probe_http_device_title_sync,
+                        unique_entries[i]["ip"],
+                        lan_ports_list[i] if i < len(lan_ports_list) else [],
+                    )
+                    if (unique_entries[i]["ip"] not in ssdp_names and i < len(lan_ports_list))
+                    else asyncio.sleep(0, result="")
+                    for i in range(len(unique_entries))
+                ]
+            )
+        )
+
+    # Include the Host Server machine with live inspected ports + risk profile & real PC model
     discovered.append(
         assess_device_security({
             "device_id": f"host_{local_ip.replace('.', '_')}",
             "device_name": local_info["device_name"],
+            "device_model": local_info.get("device_model", ""),
             "ip_address": local_ip,
             "mac_address": "HOST_INTERFACE",
-            "mac_vendor": "Host Operating System",
+            "mac_vendor": local_info.get("manufacturer") or "Host Operating System",
             "device_type": "server",
             "discovery_source": "lan_arp_scan",
             "status": "reachable",
@@ -1441,7 +1865,9 @@ async def discover_lan_endpoints(active_port_scan: bool | None = None) -> list[d
         nbns_name = nbns_names[idx] if idx < len(nbns_names) else ""
         friendly_ssdp = ssdp_names.get(ip, "")
         mdns_name = mdns_names.get(ip, "")
-        best_name = _clean_device_label(hostname or mdns_name or nbns_name, max_len=60)
+        http_title = http_titles[idx] if idx < len(http_titles) else ""
+        best_name = _clean_device_label(hostname or nbns_name, max_len=60)
+        resolved_model = _clean_device_label(mdns_name or friendly_ssdp or http_title, max_len=64)
         is_private_mac = "Private / Randomized MAC" in vendor
 
         device_name = format_discovered_device_name(
@@ -1449,8 +1875,9 @@ async def discover_lan_endpoints(active_port_scan: bool | None = None) -> list[d
             dev_type=dev_type,
             is_gateway=is_gw,
             hostname=best_name,
-            ssdp_name=friendly_ssdp,
+            ssdp_name=friendly_ssdp or http_title,
             is_private_mac=is_private_mac,
+            device_model=resolved_model,
         )
 
         ep_ports = lan_ports_list[idx] if idx < len(lan_ports_list) else []
@@ -1460,6 +1887,7 @@ async def discover_lan_endpoints(active_port_scan: bool | None = None) -> list[d
             assess_device_security({
                 "device_id": f"lan_{ip.replace('.', '_')}",
                 "device_name": device_name,
+                "device_model": resolved_model or extract_device_model(best_name),
                 "ip_address": ip,
                 "mac_address": mac,
                 "mac_vendor": vendor,

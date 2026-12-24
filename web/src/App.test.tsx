@@ -460,4 +460,88 @@ describe("Prohori AI Console Smoke Tests", () => {
     expect(await screen.findByText(/Analyst API returned HTTP 500/i)).toBeInTheDocument();
     expect(screen.queryByText(/client-side-offline-rag/i)).not.toBeInTheDocument();
   });
+
+  it("renders actual PC and phone model names cleanly in Connected Devices modal", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/healthz")) {
+        return new Response(JSON.stringify({ status: "ok" }), { status: 200 });
+      }
+      if (url.includes("/auth/session")) {
+        return new Response(
+          JSON.stringify({ authenticated: true, auth_required: true, demo_mode: false }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/devices")) {
+        return new Response(
+          JSON.stringify({
+            devices: [
+              {
+                device_id: "host_192_168_0_103",
+                device_name: "HP EliteBook 845 G7 Notebook PC (Chrome)",
+                device_model: "HP EliteBook 845 G7 Notebook PC",
+                detected_name: "HP EliteBook 845 G7 Notebook PC (Chrome)",
+                custom_label: "",
+                ip_address: "192.168.0.103",
+                mac_address: "HOST_INTERFACE",
+                mac_vendor: "HP",
+                device_type: "server",
+                status: "online",
+                is_local_host: true,
+                risk_level: "high",
+                risk_score: 65,
+                is_vulnerable: true,
+                is_attack_target: true,
+                open_ports: [],
+                vulnerabilities: [],
+                last_seen: new Date().toISOString(),
+              },
+              {
+                device_id: "phone_realme_8",
+                device_name: "Realme 8 (Chrome)",
+                device_model: "Realme 8",
+                detected_name: "Realme 8 (Chrome)",
+                custom_label: "",
+                ip_address: "192.168.0.102",
+                mac_address: "06-ED-E6-BF-85-11",
+                mac_vendor: "Private / Randomized MAC (iOS/Android Privacy)",
+                device_type: "mobile",
+                status: "online",
+                risk_level: "low",
+                risk_score: 0,
+                open_ports: [],
+                vulnerabilities: [],
+                last_seen: new Date().toISOString(),
+              },
+            ],
+            total_lan_devices: 2,
+            local_ip: "192.168.0.103",
+            default_gateway: "192.168.0.1",
+            subnet: "192.168.0.0/24",
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/sovereignty/status")) {
+        return new Response(
+          JSON.stringify({ sovereignty_mode: "BANGLADESH_ON_PREM_ONLY", cloud_egress_blocked: true }),
+          { status: 200 }
+        );
+      }
+      return new Response(JSON.stringify([]), { status: 200 });
+    });
+
+    render(<App />);
+    await waitFor(() => {
+      expect(screen.queryByText(/SIGN-IN REQUIRED — Operator authentication is active/i)).not.toBeInTheDocument();
+    });
+
+    fireEvent.keyDown(window, { key: "W", shiftKey: true });
+
+    expect(await screen.findByText("HP EliteBook 845 G7 Notebook PC (Chrome)")).toBeInTheDocument();
+    expect(screen.getByText(/Main Computer · Model: HP EliteBook 845 G7 Notebook PC/i)).toBeInTheDocument();
+    expect(screen.getByText("Realme 8 (Chrome)")).toBeInTheDocument();
+    expect(screen.getByText(/Phone or Tablet · Model: Realme 8/i)).toBeInTheDocument();
+  });
 });

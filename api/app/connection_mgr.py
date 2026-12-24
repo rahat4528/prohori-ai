@@ -14,27 +14,28 @@ from typing import Any
 from fastapi import WebSocket
 
 from .network_discovery import (
+    _clean_device_label,
     assess_device_security,
     discover_lan_endpoints,
+    extract_device_model,
     get_default_gateway_ip,
+    get_host_device_info,
     get_primary_lan_ip,
     is_lan_scan_enabled,
+    resolve_known_device_model,
 )
 
 logger = logging.getLogger("prohori.websocket")
 
-
-_REAL_DEVICE_MODEL_MAP: dict[str, str] = {
-    "RMX3085": "Realme 8",
-    "RMX3081": "Realme 8 Pro",
-    "RMX3241": "Realme 8 5G",
-    "RMX3151": "Realme 8i",
-    "RMX3261": "Realme C21Y",
-    "RMX3201": "Realme C21",
-    "RMX2001": "Realme 6",
-    "RMX2151": "Realme 7",
-    "RMX3360": "Realme GT Master",
-}
+_GENERIC_SESSION_OS_PREFIXES: tuple[str, ...] = (
+    "Windows PC",
+    "Android Device",
+    "Android Smartphone",
+    "Linux Machine",
+    "LAN Device",
+    "LAN Host",
+    "Web Console",
+)
 
 _LABEL_PREFIX = "device_label:"
 _PLACEHOLDER_MACS = {"", "HOST_INTERFACE", "REMOTE_BROWSER", "00-00-00-00-00-00", "FF-FF-FF-FF-FF-FF"}
@@ -51,34 +52,44 @@ def normalize_device_label_key(mac_address: str = "", ip_address: str = "") -> s
     return ""
 
 
-def _extract_ua_model_label(user_agent: str) -> str:
-    """Extract genuine mobile model token sent by Android browsers without guessing."""
-    if not user_agent:
-        return ""
-    for model_code, friendly in _REAL_DEVICE_MODEL_MAP.items():
-        if re.search(rf"\b{re.escape(model_code)}\b", user_agent, flags=re.IGNORECASE):
-            return friendly
-    m_rmx = re.search(r"\b(RMX\d{4}[A-Z]?)\b", user_agent, flags=re.IGNORECASE)
-    if m_rmx:
-        return f"Realme {m_rmx.group(1).upper()}"
-    m_named = re.search(r"\b((?:Pixel|Redmi|POCO|OnePlus)\s+[A-Za-z0-9 +\-]{1,18}?)(?:\s+Build/|;|\))", user_agent, flags=re.IGNORECASE)
-    if m_named:
-        return m_named.group(1).strip()
-    m_sm = re.search(r"\b(SM-[A-Z0-9]{4,8})\b", user_agent)
-    if m_sm:
-        return f"Samsung {m_sm.group(1)}"
-    return ""
+def _extract_ua_model_label(user_agent: str, client_hint_model: str = "") -> str:
+    """Extract genuine mobile/hardware model token sent via Client Hints or User-Agent."""
+    return extract_device_model(user_agent=user_agent, client_hint_model=client_hint_model)
 
 
-def parse_device_name_from_ua(user_agent: str) -> str:
-    """Derive a friendly device label from the HTTP User-Agent."""
+def _extract_browser_label(user_agent: str) -> str:
+    ua = (user_agent or "").lower()
+    if "edg" in ua:
+        return "Edge"
+    if "chrome" in ua or "crios" in ua:
+        return "Chrome"
+    if "firefox" in ua or "fxios" in ua:
+        return "Firefox"
+    if "safari" in ua and "chrome" not in ua:
+        return "Safari"
+    return "Browser"
+
+
+def is_generic_device_name(name: str) -> bool:
+    """Return True if a browser-reported device_name carries only a generic OS/browser label."""
+    cleaned = (name or "").strip()
+    if not cleaned:
+        return True
+    base = cleaned.split(" (", 1)[0].strip()
+    return base in _GENERIC_SESSION_OS_PREFIXES
+
+
+def parse_device_name_from_ua(user_agent: str, device_model: str = "") -> str:
+    """Derive a friendly device label preferring an explicit hardware/phone model over generic OS tags."""
     ua = user_agent.lower()
+    resolved_model = _extract_ua_model_label(user_agent, client_hint_model=device_model)
     os_name = "LAN Host"
-    if "windows" in ua:
+    if resolved_model:
+        os_name = resolved_model
+    elif "windows" in ua:
         os_name = "Windows PC"
     elif "android" in ua:
-        model_label = _extract_ua_model_label(user_agent)
-        os_name = model_label or "Android Smartphone"
+        os_name = "Android Smartphone"
     elif "iphone" in ua:
         os_name = "iPhone"
     elif "ipad" in ua:
@@ -88,16 +99,7 @@ def parse_device_name_from_ua(user_agent: str) -> str:
     elif "linux" in ua:
         os_name = "Linux Machine"
 
-    browser = "Browser"
-    if "edg" in ua:
-        browser = "Edge"
-    elif "chrome" in ua or "crios" in ua:
-        browser = "Chrome"
-    elif "firefox" in ua or "fxios" in ua:
-        browser = "Firefox"
-    elif "safari" in ua and "chrome" not in ua:
-        browser = "Safari"
-
+    browser = _extract_browser_label(user_agent)
     return f"{os_name} ({browser})"
 
 
@@ -220,7 +222,8 @@ class ConnectionManager:
         device_id: str | None,
         device_name: str | None,
         client_ip: str = "127.0.0.1",
-        user_agent: str = ""
+        user_agent: str = "",
+        device_model: str | None = None,
     ) -> dict[str, Any]:
         """Register or update a client web console session associated with a WebSocket."""
         now_iso = datetime.now(UTC).isoformat()
@@ -228,12 +231,23 @@ class ConnectionManager:
 
         if not device_id or str(device_id).strip() == "":
             device_id = f"dev_{real_ip.replace('.', '_')}"
-        if not device_name or str(device_name).strip() == "":
-            device_name = parse_device_name_from_ua(user_agent)
+        clean_model = _clean_device_label(resolve_known_device_model(device_model or "") or (device_model or ""), max_len=96)
+        resolved_model = clean_model or extract_device_model(user_agent=user_agent)
+        incoming_name = _clean_device_label(device_name or "", max_len=120)
+        if not incoming_name or (resolved_model and is_generic_device_name(incoming_name)):
+            computed_name = parse_device_name_from_ua(user_agent, device_model=resolved_model)
+        else:
+            computed_name = incoming_name
 
         existing = self.sessions.get(device_id)
         if existing:
-            existing["device_name"] = device_name
+            prev_model = str(existing.get("device_model") or "")
+            best_model = resolved_model or prev_model
+            existing["device_model"] = best_model
+            if best_model and is_generic_device_name(computed_name):
+                existing["device_name"] = parse_device_name_from_ua(user_agent, device_model=best_model)
+            elif not is_generic_device_name(computed_name) or is_generic_device_name(str(existing.get("device_name") or "")):
+                existing["device_name"] = computed_name
             existing["ip_address"] = real_ip
             existing["user_agent"] = user_agent
             existing["status"] = "online"
@@ -244,7 +258,8 @@ class ConnectionManager:
         else:
             session_record = {
                 "device_id": device_id,
-                "device_name": device_name,
+                "device_name": computed_name,
+                "device_model": resolved_model,
                 "ip_address": real_ip,
                 "user_agent": user_agent,
                 "status": "online",
@@ -261,7 +276,7 @@ class ConnectionManager:
             self.device_to_ws[device_id] = set()
         self.device_to_ws[device_id].add(websocket)
 
-        logger.info(f"Console session registered: {device_id} ({device_name}) at {real_ip}")
+        logger.info(f"Console session registered: {device_id} ({session_record['device_name']}) at {real_ip}")
 
         # Broadcast live update to all connected clients
         await self.broadcast_device_update()
@@ -272,7 +287,8 @@ class ConnectionManager:
         device_id: str | None,
         device_name: str | None,
         client_ip: str = "127.0.0.1",
-        user_agent: str = ""
+        user_agent: str = "",
+        device_model: str | None = None,
     ) -> dict[str, Any]:
         """Register or update a client device session over HTTP."""
         now_iso = datetime.now(UTC).isoformat()
@@ -280,19 +296,31 @@ class ConnectionManager:
 
         if not device_id or str(device_id).strip() == "":
             device_id = f"dev_{real_ip.replace('.', '_')}"
-        if not device_name or str(device_name).strip() == "":
-            device_name = parse_device_name_from_ua(user_agent)
+        clean_model = _clean_device_label(resolve_known_device_model(device_model or "") or (device_model or ""), max_len=96)
+        resolved_model = clean_model or extract_device_model(user_agent=user_agent)
+        incoming_name = _clean_device_label(device_name or "", max_len=120)
+        if not incoming_name or (resolved_model and is_generic_device_name(incoming_name)):
+            computed_name = parse_device_name_from_ua(user_agent, device_model=resolved_model)
+        else:
+            computed_name = incoming_name
+
+        existing = self.sessions.get(device_id)
+        prev_model = str(existing.get("device_model") or "") if existing else ""
+        best_model = resolved_model or prev_model
+        if best_model and is_generic_device_name(computed_name):
+            computed_name = parse_device_name_from_ua(user_agent, device_model=best_model)
 
         session_record = {
             "device_id": device_id,
-            "device_name": device_name,
+            "device_name": computed_name,
+            "device_model": best_model,
             "ip_address": real_ip,
             "user_agent": user_agent,
             "status": "online",
             "is_local_host": is_local,
             "has_active_console": True,
             "discovery_source": "websocket_session",
-            "connected_at": now_iso,
+            "connected_at": existing.get("connected_at", now_iso) if existing else now_iso,
             "last_seen": now_iso,
         }
         self.sessions[device_id] = session_record
@@ -375,17 +403,39 @@ class ConnectionManager:
                     dev_type = "laptop"
 
             is_online = session.get("status") == "online" and session.get("has_active_console", False)
+            is_local = bool(session.get("is_local_host", False))
+            sess_ua = str(session.get("user_agent", "") or "")
+            sess_name = str(session.get("device_name") or "Web Console")
+            sess_model = str(session.get("device_model") or "") or extract_device_model(sess_ua)
+            lan_model = str(lan_match.get("device_model") or "") if lan_match else ""
+            lan_vendor = str(lan_match.get("mac_vendor") or "") if lan_match else ""
+
+            if not lan_model and is_local and is_generic_device_name(sess_name):
+                host_info = get_host_device_info()
+                lan_model = str(host_info.get("device_model") or "")
+                if not lan_vendor and host_info.get("manufacturer"):
+                    lan_vendor = str(host_info["manufacturer"])
+
+            resolved_model = sess_model or lan_model
+            display_name = sess_name
+            if resolved_model and is_generic_device_name(sess_name):
+                browser = _extract_browser_label(sess_ua)
+                display_name = f"{resolved_model} ({browser})" if sess_ua else resolved_model
+            elif not resolved_model and is_generic_device_name(sess_name) and lan_match and not is_generic_device_name(str(lan_match.get("device_name") or "")):
+                display_name = str(lan_match.get("device_name") or sess_name)
+
             raw_device = {
                 "device_id": dev_id,
-                "device_name": session.get("device_name", "Web Console"),
+                "device_name": display_name,
+                "device_model": resolved_model,
                 "ip_address": ip,
                 "mac_address": lan_match.get("mac_address", "REMOTE_BROWSER") if lan_match else "REMOTE_BROWSER",
-                "mac_vendor": lan_match.get("mac_vendor", "Web Console Session") if lan_match else "Web Console Session",
+                "mac_vendor": lan_vendor or "Web Console Session",
                 "device_type": dev_type,
                 "discovery_source": "both" if lan_match else "websocket_session",
-                "user_agent": session.get("user_agent", ""),
+                "user_agent": sess_ua,
                 "status": "online" if is_online else "offline",
-                "is_local_host": session.get("is_local_host", False),
+                "is_local_host": is_local,
                 "is_gateway": bool(lan_match.get("is_gateway", False)) if lan_match else False,
                 "has_active_console": is_online,
                 "open_ports": list(lan_match.get("open_ports", [])) if lan_match else [],

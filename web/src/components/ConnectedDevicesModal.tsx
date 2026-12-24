@@ -190,7 +190,7 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
 
   const getDeviceIcon = (device: ConnectedDevice) => {
     const devType = device.device_type || "";
-    const nameLower = (device.device_name || "").toLowerCase();
+    const nameLower = `${device.device_name || ""} ${device.device_model || ""}`.toLowerCase();
     const vendorLower = (device.mac_vendor || "").toLowerCase();
 
     if (device.is_local_host || devType === "server" || nameLower.includes("server")) {
@@ -203,6 +203,13 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
       devType === "mobile" ||
       nameLower.includes("phone") ||
       nameLower.includes("android") ||
+      nameLower.includes("realme") ||
+      nameLower.includes("redmi") ||
+      nameLower.includes("poco") ||
+      nameLower.includes("pixel") ||
+      nameLower.includes("oneplus") ||
+      nameLower.includes("samsung") ||
+      nameLower.includes("ipad") ||
       vendorLower.includes("apple") ||
       vendorLower.includes("samsung")
     ) {
@@ -212,8 +219,19 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
       devType === "laptop" ||
       nameLower.includes("pc") ||
       nameLower.includes("windows") ||
+      nameLower.includes("elitebook") ||
+      nameLower.includes("thinkpad") ||
+      nameLower.includes("probook") ||
+      nameLower.includes("pavilion") ||
+      nameLower.includes("ideapad") ||
+      nameLower.includes("vivobook") ||
+      nameLower.includes("latitude") ||
+      nameLower.includes("macbook") ||
       nameLower.includes("mac") ||
-      vendorLower.includes("intel")
+      vendorLower.includes("intel") ||
+      vendorLower.includes("hp") ||
+      vendorLower.includes("dell") ||
+      vendorLower.includes("lenovo")
     ) {
       return <Laptop size={18} color="var(--navy)" />;
     }
@@ -222,23 +240,67 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
 
   const getFriendlyTypeLabel = (device: ConnectedDevice): string => {
     const devType = device.device_type || "";
+    const modelStr = (device.device_model || "").trim();
+    const hasPrivateMac = (device.mac_vendor || "").includes("Private / Randomized MAC");
+
     if (device.is_local_host) {
-      return isBn ? "আপনার মূল কম্পিউটার (এই সার্ভার)" : "Main Computer (Runs Prohori)";
+      return modelStr
+        ? isBn
+          ? `আপনার মূল কম্পিউটার · মডেল: ${modelStr}`
+          : `Main Computer · Model: ${modelStr}`
+        : isBn
+          ? "আপনার মূল কম্পিউটার (এই সার্ভার)"
+          : "Main Computer (Runs Prohori)";
     }
     if (device.is_gateway) {
-      return isBn ? "আপনার প্রধান ওয়াই-ফাই রাউটার" : "Main Wi-Fi Router";
+      return modelStr
+        ? isBn
+          ? `প্রধান ওয়াই-ফাই রাউটার · ${modelStr}`
+          : `Main Wi-Fi Router · ${modelStr}`
+        : isBn
+          ? "আপনার প্রধান ওয়াই-ফাই রাউটার"
+          : "Main Wi-Fi Router";
     }
     if (devType === "router") {
-      return isBn ? "অতিরিক্ত রাউটার / রিপিটার" : "Secondary Router / Repeater";
+      return modelStr
+        ? isBn
+          ? `অতিরিক্ত রাউটার / রিপিটার · ${modelStr}`
+          : `Secondary Router / Repeater · ${modelStr}`
+        : isBn
+          ? "অতিরিক্ত রাউটার / রিপিটার"
+          : "Secondary Router / Repeater";
     }
     if (devType === "mobile") {
+      if (modelStr) {
+        return isBn ? `ফোন / ট্যাবলেট · মডেল: ${modelStr}` : `Phone or Tablet · Model: ${modelStr}`;
+      }
+      if (hasPrivateMac) {
+        return isBn
+          ? "ফোন / ট্যাবলেট · Private MAC মডেলের তথ্য লুকিয়ে রাখে — ফোনে অ্যাপ খুলুন বা Rename করুন"
+          : "Phone or Tablet · Private MAC hides model on Wi-Fi — open app on phone or Rename";
+      }
       return isBn ? "মোবাইল ফোন বা ট্যাবলেট" : "Phone or Tablet";
     }
     if (devType === "iot") {
-      return isBn ? "স্মার্ট হোম / IoT ডিভাইস" : "Smart Device / Gadget";
+      return modelStr
+        ? isBn
+          ? `স্মার্ট ডিভাইস · ${modelStr}`
+          : `Smart Device · ${modelStr}`
+        : isBn
+          ? "স্মার্ট হোম / IoT ডিভাইস"
+          : "Smart Device / Gadget";
     }
     if (device.has_active_console) {
-      return isBn ? "ওয়েব ব্রাউজারে যুক্ত ডিভাইস" : "Opened This Dashboard";
+      return modelStr
+        ? isBn
+          ? `ড্যাশবোর্ডে যুক্ত · মডেল: ${modelStr}`
+          : `Opened Dashboard · Model: ${modelStr}`
+        : isBn
+          ? "ওয়েব ব্রাউজারে যুক্ত ডিভাইস"
+          : "Opened This Dashboard";
+    }
+    if (modelStr) {
+      return isBn ? `ডিভাইস মডেল: ${modelStr}` : `Device Model: ${modelStr}`;
     }
     if (device.mac_vendor && !device.mac_vendor.includes("Generic") && !device.mac_vendor.includes("Host")) {
       return isBn ? `${device.mac_vendor} ডিভাইস` : `${device.mac_vendor} Device`;
@@ -1180,6 +1242,7 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
                               }}
                             >
                               <span>MAC: {device.mac_address || "N/A"}</span>
+                              {device.device_model && <span>Model: {device.device_model}</span>}
                               <span>Vendor: {device.mac_vendor || "N/A"}</span>
                               <span>Risk Score: {riskScore}/100</span>
                               {device.active_incident_id && <span>Incident: {device.active_incident_id}</span>}

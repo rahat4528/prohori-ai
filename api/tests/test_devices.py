@@ -399,3 +399,89 @@ def test_device_custom_labels_and_ua_model_names():
         assert restored["device_name"] == "Phone / Tablet (Private MAC)"
         assert restored["custom_label"] == ""
         ws_manager.lan_devices.pop("192.168.0.155", None)
+
+
+
+def test_real_device_model_resolution_client_hints_and_mdns(monkeypatch):
+    """Verify OS hardware model, Chrome Client Hints, expanded phone codes, mDNS TXT, and generic-label preservation."""
+    from app.connection_mgr import ConnectionManager, parse_device_name_from_ua
+    from app.network_discovery import (
+        _parse_mdns_packet_info,
+        _parse_upnp_device_xml,
+        extract_device_model,
+        resolve_known_device_model,
+    )
+
+    # Known phone & Apple model resolutions
+    assert resolve_known_device_model("RMX3085") == "Realme 8"
+    assert resolve_known_device_model("SM-S928B") == "Samsung Galaxy S24 Ultra"
+    assert resolve_known_device_model("23021RAA2Y") == "Redmi Note 12"
+    assert resolve_known_device_model("iPhone16,1") == "iPhone 15 Pro"
+    assert resolve_known_device_model("K") == ""  # Frozen Chrome Android placeholder rejected
+
+    # Chrome frozen Android 10; K user-agent enriched by Client Hint model
+    frozen_ua = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"
+    assert extract_device_model(frozen_ua) == ""
+    assert extract_device_model(frozen_ua, client_hint_model="RMX3085") == "Realme 8"
+    assert parse_device_name_from_ua(frozen_ua, device_model="RMX3085") == "Realme 8 (Chrome)"
+
+    # UPnP modelNumber extraction when distinct
+    upnp_xml = (
+        "<root><device><manufacturer>Tenda</manufacturer>"
+        "<friendlyName>Wireless-N Router</friendlyName><modelNumber>N301</modelNumber></device></root>"
+    )
+    assert "N301" in _parse_upnp_device_xml(upnp_xml)
+
+    # mDNS TXT model + friendly name parsing
+    txt_raw_1 = b"model=iPhone16,1"
+    txt_raw_2 = b"fn=Rahat iPhone"
+    rdata = bytes([len(txt_raw_1)]) + txt_raw_1 + bytes([len(txt_raw_2)]) + txt_raw_2
+    header = b"\x00\x00\x84\x00\x00\x00\x00\x01\x00\x00\x00\x00"
+    rr_name = b"\x07testdev\x05local\x00"
+    rr_meta = b"\x00\x10\x00\x01\x00\x00\x00\x3c" + len(rdata).to_bytes(2, "big")
+    mdns_info = _parse_mdns_packet_info(header + rr_name + rr_meta + rdata)
+    assert mdns_info["model"] == "iPhone 15 Pro"
+    assert mdns_info["friendly"] == "Rahat iPhone"
+
+    # Sec-CH-UA-Model HTTP header upgrades generic browser name on /devices/register
+    with TestClient(app) as client:
+        res = client.post(
+            "/devices/register",
+            headers={"Sec-CH-UA-Model": '"RMX3085"'},
+            json={
+                "device_id": "phone_ch_01",
+                "device_name": "Android Device (Chrome)",
+                "user_agent": frozen_ua,
+            },
+        )
+        assert res.status_code == 200
+        dev = res.json()["device"]
+        assert dev["device_model"] == "Realme 8"
+        assert dev["device_name"] == "Realme 8 (Chrome)"
+
+    # Generic browser name on local host preserves real OS hardware model in unified devices list
+    mgr = ConnectionManager()
+    monkeypatch.setattr(
+        "app.connection_mgr.get_host_device_info",
+        lambda: {
+            "ip": "192.168.0.103",
+            "hostname": "DESKTOP-TEST",
+            "manufacturer": "HP",
+            "device_model": "HP EliteBook 845 G7 Notebook PC",
+            "device_name": "HP EliteBook 845 G7 Notebook PC (DESKTOP-TEST)",
+            "device_type": "server",
+        },
+    )
+    mgr.sessions["local_pc"] = {
+        "device_id": "local_pc",
+        "device_name": "Windows PC (Chrome)",
+        "ip_address": "192.168.0.103",
+        "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0.0.0",
+        "status": "online",
+        "is_local_host": True,
+        "has_active_console": True,
+        "last_seen": "2026-12-24T04:00:00+00:00",
+    }
+    unified = mgr.get_unified_devices()
+    assert unified[0]["device_model"] == "HP EliteBook 845 G7 Notebook PC"
+    assert unified[0]["device_name"] == "HP EliteBook 845 G7 Notebook PC (Chrome)"

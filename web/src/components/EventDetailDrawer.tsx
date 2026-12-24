@@ -6,6 +6,7 @@ interface EventDetailDrawerProps {
   event: SecurityEvent | null;
   onClose: () => void;
   onRetriage: (eventId: string) => Promise<void>;
+  onApproveDefense?: (actionId: string, target: string, actionType: string) => Promise<any>;
   globalLanguage: "en" | "bn";
   apiBase?: string;
 }
@@ -14,6 +15,7 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
   event,
   onClose,
   onRetriage,
+  onApproveDefense,
   globalLanguage,
   apiBase = "http://localhost:8000"
 }) => {
@@ -22,6 +24,7 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
   const [retriaging, setRetriaging] = useState(false);
   const [actionApproved, setActionApproved] = useState(false);
   const [approving, setApproving] = useState(false);
+  const [approveError, setApproveError] = useState<string | null>(null);
 
   // Handle ESC key press
   useEffect(() => {
@@ -49,25 +52,53 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
   };
 
   const handleApproveAction = async () => {
-    const targetIp = event.details?.source_ip || event.details?.target_host || "unknown";
+    const rawTarget = String(event.details?.source_ip || event.details?.target_host || "").trim();
+    if (!rawTarget) {
+      setApproveError(
+        langTab === "bn"
+          ? "কোনো বৈধ টার্গেট আইপি পাওয়া যায়নি।"
+          : "No valid target IP is present on this event to enforce."
+      );
+      return;
+    }
+    const promptMsg =
+      langTab === "bn"
+        ? `নিশ্চিত করুন: আইপি ${rawTarget} কে রেট-লিমিটার ডিনাইলিস্টে যুক্ত করবেন?`
+        : `Confirm: add ${rawTarget} to Prohori's active rate-limiter denylist and log to audit trail?`;
+    if (typeof window !== "undefined" && typeof window.confirm === "function" && !window.confirm(promptMsg)) {
+      return;
+    }
     setApproving(true);
+    setApproveError(null);
+    const actionId = `ACT-EV-${event.id.slice(0, 8)}`;
     try {
-      const resp = await fetch(`${apiBase}/audit/approve`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action_id: `ACT-EV-${event.id.slice(0, 8)}`,
-          target: targetIp,
-          action_type: "PERIMETER_FIREWALL_DROP",
-          operator_id: "SOC_CONSOLE_OPERATOR"
-        })
-      });
-      if (resp.ok) {
+      if (onApproveDefense) {
+        const res = await onApproveDefense(actionId, rawTarget, "PERIMETER_FIREWALL_DROP");
+        if (res) {
+          setActionApproved(true);
+        }
+      } else {
+        const resp = await fetch(`${apiBase}/audit/approve`, {
+          method: "POST",
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action_id: actionId,
+            target: rawTarget,
+            action_type: "PERIMETER_FIREWALL_DROP",
+            event_id: event.id
+          })
+        });
+        if (!resp.ok) {
+          const err = await resp.json().catch(() => null);
+          throw new Error(err?.detail || `Approval failed (HTTP ${resp.status})`);
+        }
         setActionApproved(true);
       }
-    } catch (e) {
-      console.error("Failed to approve countermeasure:", e);
+    } catch (e: any) {
+      setApproveError(
+        e?.message || (langTab === "bn" ? "প্রতিরোধ অনুমোদন ব্যর্থ হয়েছে।" : "Failed to approve defensive block.")
+      );
     } finally {
       setApproving(false);
     }
@@ -269,6 +300,24 @@ export const EventDetailDrawer: React.FC<EventDetailDrawerProps> = ({
                   <div style={{ fontSize: "13px", color: "var(--navy)", marginBottom: "12px", lineHeight: 1.5 }}>
                     {analyst.recommended_action}
                   </div>
+
+                  {approveError && (
+                    <div
+                      role="alert"
+                      style={{
+                        marginBottom: "10px",
+                        padding: "8px 10px",
+                        borderRadius: "6px",
+                        background: "var(--coral-alpha-15)",
+                        border: "1px solid var(--coral)",
+                        color: "var(--navy)",
+                        fontSize: "12px",
+                        fontWeight: 700
+                      }}
+                    >
+                      {approveError}
+                    </div>
+                  )}
 
                   {actionApproved ? (
                     <div style={{ display: "flex", alignItems: "center", gap: "8px", background: "var(--navy)", color: "var(--cream)", padding: "8px 12px", borderRadius: "6px", fontSize: "12px", fontWeight: 700 }}>

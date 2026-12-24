@@ -5,6 +5,7 @@ Uses retrieved MITRE ATT&CK / CVE / CWE facts to synthesize cited bilingual narr
 and provides intelligent, context-aware answers to operator questions.
 """
 
+import ipaddress
 import json
 import logging
 import re
@@ -38,18 +39,27 @@ def _compute_offline_confidence(
     return round(min(0.88, score), 2)
 
 
+def _validate_ip(raw: Any) -> tuple[str | None, int]:
+    """Return canonical IP string and address family (4 or 6) only for valid IPs."""
+    if raw is None:
+        return None, 0
+    candidate = str(raw).strip()
+    if not candidate:
+        return None, 0
+    try:
+        ip_obj = ipaddress.ip_address(candidate)
+        return str(ip_obj), int(ip_obj.version)
+    except ValueError:
+        return None, 0
+
+
 def is_rfc1918_private_ip(ip: str) -> bool:
-    """Check if an IPv4 address is in RFC 1918 or loopback private range."""
-    ip = ip.strip()
-    if ip.startswith("10.") or ip.startswith("192.168.") or ip.startswith("127."):
-        return True
-    if ip.startswith("172."):
-        parts = ip.split(".")
-        if len(parts) >= 2 and parts[1].isdigit():
-            second_octet = int(parts[1])
-            if 16 <= second_octet <= 31:
-                return True
-    return False
+    """Check if an IPv4/IPv6 address is private or loopback using strict IP parsing."""
+    clean_ip, _ = _validate_ip(ip)
+    if not clean_ip:
+        return False
+    ip_obj = ipaddress.ip_address(clean_ip)
+    return bool(ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local)
 
 
 class DeterministicOfflineProvider(LLMProvider):
@@ -67,22 +77,25 @@ class DeterministicOfflineProvider(LLMProvider):
             or "return a single json object" in prompt.lower()
         )
 
-        # Extract MITRE ID or CVE if present in prompt
-        mitre_match = re.search(r"\b(T1[0-9]{3}(?:\.[0-9]{3})?)\b", prompt)
-        mitre_id = mitre_match.group(1) if mitre_match else "T1110.001"
-
-        cve_match = re.search(r"\b(CVE-\d{4}-\d{4,7})\b", prompt)
-        cve_id = cve_match.group(1) if cve_match else None
-
-        # Extract structured event metadata from prompt
+        # Extract structured event metadata BEFORE reading RAG context (never steal IDs from retrieved docs)
         type_match = re.search(r"-\s*Event Type:\s*([^\n\r]+)", prompt)
         event_type = type_match.group(1).strip().lower() if type_match else ""
 
         sev_match = re.search(r"-\s*Reported Sensor Severity:\s*([^\n\r]+)", prompt)
         reported_sev = sev_match.group(1).strip().lower() if sev_match else None
 
-        details_match = re.search(r"-\s*Scrubbed Telemetry Details:\s*(\{.*?\})", prompt, re.DOTALL)
+        details_match = re.search(r"-\s*Scrubbed Telemetry Details:\s*(\{.*?\})(?:\n\nGROUNDED|\Z)", prompt, re.DOTALL)
         telemetry_text = details_match.group(1).lower() if details_match else ""
+        event_scope = f"{event_type} {telemetry_text}"
+
+        mitre_match = re.search(r"\b(T1[0-9]{3}(?:\.[0-9]{3})?)\b", event_scope, re.IGNORECASE)
+        mitre_id = mitre_match.group(1).upper() if mitre_match else ""
+
+        cve_match = re.search(r"\b(CVE-\d{4}-\d{4,7})\b", event_scope, re.IGNORECASE)
+        cve_id = cve_match.group(1).upper() if cve_match else None
+        if not cve_id and any(k in event_scope for k in ("log4j", "jndi")):
+            cve_id = "CVE-2021-44228"
+        cwe_id = ""
 
         attempts = 1
         att_match = re.search(r'"attempts(?:_in_window|_count)?":\s*(\d+)', prompt)
@@ -314,19 +327,31 @@ class DeterministicOfflineProvider(LLMProvider):
         else:
             matched_rule = False
             severity = reported_sev if reported_sev in ["critical", "high", "medium", "low", "info"] else "medium"
-            en_narrative = (
-                f"Defensive sensor telemetry analyzed under deterministic rules. "
-                f"Grounded against MITRE ATT&CK [{mitre_id}]."
-            )
-            bn_narrative = f"ডিফেন্সিভ সেন্সর টেলিমেট্রি বিশ্লেষণ করা হয়েছে এবং MITRE ATT&CK কাঠামো [{mitre_id}] অনুযায়ী যাচাই করা হয়েছে।"
-            recommendation = "Continue passive perimeter monitoring."
+            if mitre_id:
+                en_narrative = (
+                    f"Defensive sensor telemetry ('{event_type or 'event'}') reviewed under deterministic rules "
+                    f"with reference [{mitre_id}]."
+                )
+                bn_narrative = (
+                    f"ডিফেন্সিভ সেন্সর টেলিমেট্রি ('{event_type or 'event'}') বিশ্লেষণ করা হয়েছে [{mitre_id}]।"
+                )
+            else:
+                en_narrative = (
+                    f"Unclassified sensor telemetry ('{event_type or 'event'}') reviewed under deterministic rules; "
+                    f"no specific MITRE ATT&CK signature matched in offline catalog."
+                )
+                bn_narrative = (
+                    f"অশ্রেণিবদ্ধ সেন্সর টেলিমেট্রি ('{event_type or 'event'}') বিশ্লেষণ করা হয়েছে; "
+                    f"অফলাইন ক্যাটালগে সুনির্দিষ্ট কোনো MITRE ATT&CK সিগনেচার মেলেনি।"
+                )
+            recommendation = "Inspect raw event metadata and correlate with recent endpoint activity before blocking."
 
         if is_json_request:
-            if not mitre_id and not cve_id:
+            if not mitre_id and not cve_id and not cwe_id:
                 grounded_citations: list[str] = []
             else:
-                raw_citations = [c for c in (mitre_id, cve_id) if c]
-                grounded_citations = kb_retriever.filter_grounded_citations(raw_citations, fallback="T1110.001")
+                raw_citations = [c for c in (mitre_id, cve_id, cwe_id) if c]
+                grounded_citations = kb_retriever.filter_grounded_citations(raw_citations)
             confidence = _compute_offline_confidence(
                 matched_rule=matched_rule,
                 telemetry_text=telemetry_text,
@@ -378,17 +403,40 @@ class DeterministicOfflineProvider(LLMProvider):
         q_lower = question.lower()
         is_bn = target_lang == "bn" or bool(re.search(r"[\u0980-\u09FF]", question))
 
-        # Extract real event details without fabricating defaults when missing
+        # Extract real event details from targeted context (never borrow an unrelated recent IP for firewall rules)
         ctx = event_context or {}
-        details = ctx.get("details", {})
-        first_recent_details = recent_events[0].get("details", {}) if recent_events else {}
-        source_ip = (
+        has_explicit_ctx = bool(ctx)
+        details = ctx.get("details", {}) if has_explicit_ctx else {}
+        first_recent_details = recent_events[0].get("details", {}) if (not has_explicit_ctx and recent_events) else {}
+
+        ctx_raw_ip = (
             details.get("source_ip")
             or details.get("attacker_ip")
             or details.get("client_ip")
-            or first_recent_details.get("source_ip")
-            or "unknown"
+            or details.get("target_host")
+            or ""
         )
+        valid_ctx_ip, valid_ctx_ver = _validate_ip(ctx_raw_ip)
+
+        question_ip = ""
+        question_ip_ver = 0
+        for tok in re.findall(r"[0-9A-Fa-f:\.]{3,45}", question):
+            ip_cand, ver_cand = _validate_ip(tok)
+            if ip_cand:
+                question_ip, question_ip_ver = ip_cand, ver_cand
+                break
+
+        fallback_recent_ip, fallback_recent_ver = _validate_ip(
+            first_recent_details.get("source_ip")
+            or first_recent_details.get("attacker_ip")
+            or first_recent_details.get("client_ip")
+        )
+
+        # Firewall blocking rules strictly require a valid IP from the inspected event or the question itself
+        firewall_ip = valid_ctx_ip or question_ip
+        firewall_ip_ver = valid_ctx_ver if valid_ctx_ip else question_ip_ver
+
+        source_ip = valid_ctx_ip or question_ip or fallback_recent_ip or "unknown"
         username = (
             details.get("username_tried")
             or details.get("username")
@@ -396,7 +444,7 @@ class DeterministicOfflineProvider(LLMProvider):
             or "unknown"
         )
         raw_attempts = details.get("attempts_in_window")
-        if raw_attempts is None:
+        if raw_attempts is None and not has_explicit_ctx:
             raw_attempts = first_recent_details.get("attempts_in_window")
         attempts = raw_attempts if raw_attempts is not None else "unknown"
         surface = (
@@ -408,17 +456,17 @@ class DeterministicOfflineProvider(LLMProvider):
         )
         event_type = str(
             ctx.get("type")
-            or (recent_events[0].get("type") if recent_events else None)
+            or (recent_events[0].get("type") if (not has_explicit_ctx and recent_events) else None)
             or "security_event"
         ).lower()
 
         # Determine MITRE technique and CWE
-        if "ratelimit" in event_type or "blocked_request" in event_type:
+        if any(k in event_type for k in ("ratelimit", "blocked_request", "dos", "flood")):
             technique_id = "T1499.002"
             technique_name = "Endpoint Denial of Service: Service Exhaustion Flood"
             tactic = "Impact"
             cwe_id = "CWE-400"
-        elif "recon" in event_type or "probe" in event_type:
+        elif any(k in event_type for k in ("recon", "probe", "scan", "open_port")):
             technique_id = "T1595.002"
             technique_name = "Active Scanning: Vulnerability Scanning"
             tactic = "Reconnaissance"
@@ -432,41 +480,64 @@ class DeterministicOfflineProvider(LLMProvider):
         citations = [technique_id, cwe_id]
 
         # ------------------------------------------------------------------
-        # INTENT 1: Firewall rules & blocking commands
+        # INTENT 1: Firewall rules & blocking commands (strict IP validation)
         # ------------------------------------------------------------------
         firewall_keywords = [
-            "firewall", "block", "iptables", "ufw", "cisco", "rule", "command",
+            "firewall", "iptables", "ufw", "cisco", "block", "rule", "command",
             "ফায়ারওয়াল", "ফায়ারওয়াল", "ব্লক", "আটকানো", "কমান্ড", "নিয়ম", "রুল"
         ]
         if any(kw in q_lower for kw in firewall_keywords):
+            if not firewall_ip:
+                if is_bn:
+                    answer = (
+                        "**প্রহরী এআই বিশ্লেষণ (ফায়ারওয়াল কনটেইনমেন্ট):**\n\n"
+                        "নিরাপত্তার স্বার্থে কোনো বৈধ আইপি ঠিকানা (`IPv4` বা `IPv6`) ছাড়া ফায়ারওয়াল ব্লকিং কমান্ড তৈরি করা হচ্ছে না। "
+                        "অনুগ্রহ করে বৈধ সোর্স আইপি-যুক্ত একটি সতর্কতা নির্বাচন করুন অথবা প্রশ্নে বৈধ আইপি উল্লেখ করুন।\n\n"
+                        f"**উদ্ধৃতি (Citation):** [{technique_id}] [{cwe_id}]"
+                    )
+                else:
+                    answer = (
+                        "**Prohori Analyst Verdict (Firewall Containment):**\n\n"
+                        "No valid `IPv4` or `IPv6` source address was found in the inspected alert context or question, "
+                        "so Prohori refuses to generate runnable firewall commands. Select an alert with a valid source IP first.\n\n"
+                        f"**Knowledge Citation:** [{technique_id}] [{cwe_id}]"
+                    )
+                return answer, citations
+
+            ipt_bin = "ip6tables" if firewall_ip_ver == 6 else "iptables"
+            cisco_rule = (
+                f"ipv6 access-list 100 deny ipv6 host {firewall_ip} any"
+                if firewall_ip_ver == 6
+                else f"access-list 100 deny ip host {firewall_ip} any"
+            )
             if is_bn:
                 answer = (
                     f"**প্রহরী এআই বিশ্লেষণ (ফায়ারওয়াল কনটেইনমেন্ট):**\n\n"
-                    f"আক্রমণকারী আইপি `{source_ip}` কে পেরিমিটার ডিফেন্সে ব্লক করতে নিচের কমান্ডগুলো কার্যকর করুন:\n\n"
+                    f"আক্রমণকারী আইপি `{firewall_ip}` কে পেরিমিটার ডিফেন্সে ব্লক করতে নিচের কমান্ডগুলো কার্যকর করুন:\n\n"
                     f"```bash\n"
-                    f"# Linux iptables:\n"
-                    f"sudo iptables -A INPUT -s {source_ip} -j DROP\n\n"
+                    f"# Linux {ipt_bin}:\n"
+                    f"sudo {ipt_bin} -A INPUT -s {firewall_ip} -j DROP\n\n"
                     f"# Linux UFW:\n"
-                    f"sudo ufw deny from {source_ip}\n\n"
+                    f"sudo ufw deny from {firewall_ip}\n\n"
                     f"# Cisco Edge ACL:\n"
-                    f"access-list 100 deny ip host {source_ip} any\n"
+                    f"{cisco_rule}\n"
                     f"```\n\n"
-                    f"**প্রহরী অটোমেশন সুবিধা:** কনসোলের **'Approve Defense Countermeasure'** বোতামে ক্লিক করলে লোকাল রেট-লিমিটারে `{source_ip}` স্বয়ংক্রিয়ভাবে ব্লক তালিকায় যুক্ত হয় এবং অপরিবর্তনীয় অডিট লগে এন্ট্রি সংরক্ষিত থাকে।\n\n"
+                    f"**প্রহরী অটোমেশন সুবিধা:** কনসোলের **'Approve Defense Countermeasure'** বোতামে ক্লিক করলে লোকাল রেট-লিমিটারে `{firewall_ip}` স্বয়ংক্রিয়ভাবে ব্লক তালিকায় যুক্ত হয় এবং অডিট লগে এন্ট্রি সংরক্ষিত থাকে।\n\n"
                     f"**উদ্ধৃতি (Citation):** [{technique_id}] [{cwe_id}]"
                 )
             else:
                 answer = (
                     f"**Prohori Analyst Verdict (Firewall Containment):**\n\n"
-                    f"To contain attacker IP `{source_ip}` at the network perimeter, deploy the following firewall rules:\n\n"
+                    f"To contain attacker IP `{firewall_ip}` at the network perimeter, deploy the following firewall rules:\n\n"
                     f"```bash\n"
-                    f"# Linux iptables:\n"
-                    f"sudo iptables -A INPUT -s {source_ip} -j DROP\n\n"
+                    f"# Linux {ipt_bin}:\n"
+                    f"sudo {ipt_bin} -A INPUT -s {firewall_ip} -j DROP\n\n"
                     f"# Linux UFW:\n"
-                    f"sudo ufw deny from {source_ip}\n\n"
+                    f"sudo ufw deny from {firewall_ip}\n\n"
                     f"# Cisco Edge ACL:\n"
-                    f"access-list 100 deny ip host {source_ip} any\n"
+                    f"{cisco_rule}\n"
                     f"```\n\n"
-                    f"**Prohori Automated Enforcement:** Clicking **'Approve Defense Countermeasure'** in this console immediately adds `{source_ip}` to the active rate-limiter blocklist with append-only audit trail.\n\n"
+                    f"**Prohori Automated Enforcement:** Clicking **'Approve Defense Countermeasure'** in this console adds `{firewall_ip}` to the active rate-limiter blocklist (not host OS iptables) with a hash-chained audit entry.\n\n"
                     f"**Knowledge Citation:** [{technique_id}] [{cwe_id}]"
                 )
             return answer, citations
@@ -479,22 +550,38 @@ class DeterministicOfflineProvider(LLMProvider):
             "ভেক্টর", "কৌশল", "প্রভাব", "কীভাবে", "ঝুঁকি", "ক্ষতি", "বিপজ্জনক"
         ]
         if any(kw in q_lower for kw in vector_keywords):
+            if technique_id == "T1499.002":
+                mech_en = f"High-frequency request flooding against `{surface}` attempting to exhaust service capacity."
+                mech_bn = f"`{surface}` লক্ষ্য করে অতিরিক্ত অনুরোধের বন্যা চালিয়ে সার্ভিস অচল করার চেষ্টা।"
+                impact_en = "API latency spikes, rate-limit exhaustion, and temporary unavailability for legitimate users."
+                impact_bn = "বৈধ ব্যবহারকারীদের জন্য সিস্টেমের গতি কমে যাওয়া বা সাময়িকভাবে অচল হওয়া।"
+            elif technique_id == "T1595.002":
+                mech_en = f"Automated reconnaissance probing against `{surface}` searching for exposed files or admin endpoints."
+                mech_bn = f"`{surface}` লক্ষ্য করে সংবেদনশীল ফাইল বা অ্যাডমিন পথ খোঁজার জন্য স্বয়ংক্রিয় স্ক্যানিং।"
+                impact_en = "Information disclosure of exposed paths or configuration surfaces before follow-on exploitation."
+                impact_bn = "সিস্টেমের অভ্যন্তরীণ কাঠামো বা দুর্বল পথ সম্পর্কে তথ্য ফাঁস হয়ে যাওয়ার ঝুঁকি।"
+            else:
+                mech_en = f"Automated password guessing / credential stuffing against `{surface}`."
+                mech_bn = f"ডিকয় সারফেস `{surface}` লক্ষ্য করে স্বয়ংক্রিয় পাসওয়ার্ড পারমিউটেশন ও ক্রেডেনশিয়াল স্টাফিং।"
+                impact_en = "Compromise of administrative credentials followed by privilege escalation and internal lateral movement."
+                impact_bn = "অননুমোদিত অ্যাডমিন অ্যাক্সেস লাভ করা এবং পরবর্তীতে ইন্টারনাল নেটওয়ার্কে ল্যাটারাল মুভমেন্ট পরিচালনা করা।"
+
             if is_bn:
                 answer = (
                     f"**প্রহরী এআই বিশ্লেষণ (আক্রমণ ভেক্টর ও প্রভাব):**\n\n"
                     f"এই ঘটনার প্রাথমিক আক্রমণ ভেক্টর হলো MITRE ATT&CK কৌশল **[{technique_id}: {technique_name}]** ({tactic}), যা দুর্বলতা **[{cwe_id}]** এর আওতাভুক্ত।\n\n"
-                    f"- **কার্যপ্রণালী:** আক্রমণকারী ডিকয় সারফেস `{surface}` লক্ষ্য করে স্বয়ংক্রিয় পাসওয়ার্ড পারমিউটেশন ও ক্রেডেনশিয়াল স্টাফিং চালাচ্ছে।\n"
-                    f"- **সম্ভাব্য ক্ষতি:** অননুমোদিত অ্যাডমিন অ্যাক্সেস লাভ করা এবং পরবর্তীতে ইন্টারনাল নেটওয়ার্কে ল্যাটারাল মুভমেন্ট পরিচালনা করা।\n"
-                    f"- **প্রস্তাবিত পদক্ষেপ:** পেরিমিটার ফায়ারওয়ালে আইপি ব্লক করা এবং প্রশাসনিক অ্যাকাউন্টে মাল্টি-ফ্যাক্টর অথেনটিকেশন (MFA) বাধ্যতামূলক করা।\n\n"
+                    f"- **কার্যপ্রণালী:** {mech_bn}\n"
+                    f"- **সম্ভাব্য ক্ষতি:** {impact_bn}\n"
+                    f"- **প্রস্তাবিত পদক্ষেপ:** পেরিমিটার ফায়ারওয়ালে আইপি ব্লক করা এবং প্রশাসনিক অ্যাকাউন্ট সুরক্ষিত করা।\n\n"
                     f"**উদ্ধৃতি (Citation):** [{technique_id}] [{cwe_id}]"
                 )
             else:
                 answer = (
                     f"**Prohori Analyst Verdict (Primary Vector & Threat Impact):**\n\n"
                     f"The primary attack vector corresponds to MITRE ATT&CK Technique **[{technique_id}: {technique_name}]** ({tactic}), exploiting weaknesses categorized under **[{cwe_id}]**.\n\n"
-                    f"- **Mechanism:** The adversary is executing high-frequency automated password guessing against `{surface}`.\n"
-                    f"- **Potential Impact:** Compromise of administrative credentials followed by privilege escalation and internal lateral movement.\n"
-                    f"- **Recommended Action:** Enforce perimeter edge blocking on `{source_ip}` and mandate Multi-Factor Authentication (MFA) across all management accounts.\n\n"
+                    f"- **Mechanism:** {mech_en}\n"
+                    f"- **Potential Impact:** {impact_en}\n"
+                    f"- **Recommended Action:** Enforce perimeter edge blocking on `{source_ip}` and audit affected endpoint controls.\n\n"
                     f"**Knowledge Citation:** [{technique_id}] [{cwe_id}]"
                 )
             return answer, citations
@@ -559,13 +646,15 @@ class DeterministicOfflineProvider(LLMProvider):
                 return answer, [technique_id]
 
         # ------------------------------------------------------------------
-        # INTENT 4: Attacker identity, target IP, credentials tried
+        # INTENT 4: Attacker identity, target IP, credentials tried (token-bounded)
         # ------------------------------------------------------------------
-        identity_keywords = [
-            "who", "ip", "attacker", "source", "credential", "password", "user", "username",
-            "কে", "কারা", "আইপি", "উৎস", "ব্যবহারকারী", "পাসওয়ার্ড", "ক্রেডেনশিয়াল"
-        ]
-        if any(kw in q_lower for kw in identity_keywords):
+        en_identity_match = bool(
+            re.search(r"\b(who|ip|attacker|source|credential|credentials|password|user|username|happened|last|event)\b", q_lower)
+        )
+        bn_identity_match = any(
+            kw in q_lower for kw in ["আইপি", "উৎস", "ব্যবহারকারী", "পাসওয়ার্ড", "ক্রেডেনশিয়াল", "ঘটেছে", "হামলাকারী"]
+        ) or bool(re.search(r"(?:^|\s)(?:কে|কারা)(?:\s|[?।]|$)", question))
+        if en_identity_match or bn_identity_match:
             if is_bn:
                 answer = (
                     f"**প্রহরী এআই বিশ্লেষণ (আক্রমণকারী ও লক্ষ্যবস্তু তথ্য):**\n\n"
@@ -619,7 +708,7 @@ class DeterministicOfflineProvider(LLMProvider):
             return answer, citations
 
         # ------------------------------------------------------------------
-        # INTENT 6: Concept / Knowledge Base Retrieval Q&A
+        # INTENT 6: Concept / Knowledge Base Retrieval Q&A (only if question matches KB or asks about status/event)
         # ------------------------------------------------------------------
         if retrieved_docs:
             top = retrieved_docs[0]
@@ -642,19 +731,15 @@ class DeterministicOfflineProvider(LLMProvider):
                 )
             return answer, citations
 
-        # Default fallback
+        # Honest abstention when offline engine cannot match the question to any incident intent or KB record
         if is_bn:
-            answer = (
-                f"**প্রহরী এআই বিশ্লেষণ:**\n\n"
-                f"টেলিমেট্রি ইভেন্টটি MITRE ATT&CK কৌশল **[{technique_id}: {technique_name}]** এর সাথে সম্পর্কিত। "
-                f"উৎস আইপি `{source_ip}` লক্ষ্য করে প্রয়োজনীয় প্রতিরোধ ব্যবস্থা গ্রহণের সুপারিশ করা হচ্ছে।\n\n"
-                f"**উদ্ধৃতি (Citation):** [{technique_id}] [{cwe_id}]"
-            )
-        else:
-            answer = (
-                f"**Prohori Analyst Verdict:**\n\n"
-                f"The investigated event correlates with MITRE ATT&CK Technique **[{technique_id}: {technique_name}]**. "
-                f"Defensive containment is recommended against source IP `{source_ip}`.\n\n"
-                f"**Knowledge Citation:** [{technique_id}] [{cwe_id}]"
-            )
-        return answer, citations
+            return (
+                "**প্রহরী এআই বিশ্লেষণ (অফলাইন পরিসীমা):**\n\n"
+                "দুঃখিত, প্রশ্নটি বর্তমান নিরাপত্তা ঘটনা বা অফলাইন নলেজবেজ (MITRE ATT&CK / CVE / CWE) এর সাথে সরাসরি মেলেনি। "
+                "অনুগ্রহ করে ফায়ারওয়াল কমান্ড, আক্রমণের ধরন (যেমন `T1110.001`), বা প্রতিরোধমূলক পদক্ষেপ সম্পর্কে জিজ্ঞাসা করুন।"
+            ), []
+        return (
+            "**Prohori Analyst Verdict (Insufficient Security Match):**\n\n"
+            "This question does not match a known security intent or curated knowledge-base record (MITRE ATT&CK / CVE / CWE) in offline deterministic mode. "
+            "Ask about attacker IPs, firewall rules, impact/vectors, remediation steps, or a specific technique/CVE ID."
+        ), []

@@ -575,8 +575,15 @@ export const App: React.FC = () => {
     }
   }, [isMobile]);
 
-  // 3b. Reset demo to clean slate (do not silently clear if server rejects)
+  // 3b. Reset demo to clean slate (require operator confirmation & do not silently clear if server rejects)
   const handleResetDemo = useCallback(async () => {
+    const confirmMsg =
+      globalLanguage === "bn"
+        ? "বর্তমান সব সতর্কতা এবং ক্যাম্পেইন তালিকা মুছে রিসেট করবেন? (অডিট ট্রেইল সংরক্ষিত থাকবে)"
+        : "Reset and clear current alerts and campaigns? (Hash-chained audit log stays intact.)";
+    if (typeof window !== "undefined" && typeof window.confirm === "function" && !window.confirm(confirmMsg)) {
+      return;
+    }
     setUiStatusError(null);
     if (isStaticCloudHost || backendOffline) {
       setEvents((prev) => prev.filter((e) => !e.isDemoSample));
@@ -606,7 +613,7 @@ export const App: React.FC = () => {
       console.error("Failed to reset demo:", err);
       setUiStatusError("Backend unreachable: failed to reset database.");
     }
-  }, [backendOffline]);
+  }, [backendOffline, globalLanguage]);
 
   // 4. Toggle Data Sovereignty Mode
   const handleToggleSovereignty = useCallback(async () => {
@@ -855,6 +862,7 @@ export const App: React.FC = () => {
         onOpenConnectedDevices={() => setIsDevicesModalOpen(true)}
         authenticated={authenticated}
         authRequired={authRequired}
+        backendOffline={isStaticCloudHost || backendOffline}
         onOpenSignIn={() => setIsAuthDialogOpen(true)}
         onSignOut={handleSignOut}
       />
@@ -962,6 +970,7 @@ export const App: React.FC = () => {
           <button
             type="button"
             onClick={() => setUiStatusError(null)}
+            aria-label={isBn ? "বার্তা বন্ধ করুন" : "Dismiss error message"}
             style={{ background: "transparent", border: "none", color: "var(--navy)", cursor: "pointer", fontWeight: 800 }}
           >
             ✕
@@ -1006,6 +1015,8 @@ export const App: React.FC = () => {
             }}
             globalLanguage={globalLanguage}
             onTriggerDemo={handleTriggerDemo}
+            isBackendOffline={isStaticCloudHost || backendOffline}
+            isAuthRequired={authRequired && !authenticated}
           />
         </div>
 
@@ -1019,6 +1030,7 @@ export const App: React.FC = () => {
             onApproveDefense={handleApproveDefense}
             onRetriage={handleRetriage}
             approvedMap={approvedMap}
+            isBackendOffline={isStaticCloudHost || backendOffline}
           />
         </div>
       </main>
@@ -1090,7 +1102,15 @@ export const App: React.FC = () => {
           >
             <Cpu size={12} />
             <span>
-              {isBn
+              {isStaticCloudHost || backendOffline
+                ? isBn
+                  ? `ক্যাম্পেইন: ${incidents.length} | অফলাইন প্রিভিউ মোড`
+                  : `Campaigns: ${incidents.length} | Offline Preview Mode`
+                : authRequired && !authenticated
+                ? isBn
+                  ? "সাইন-ইন প্রয়োজন | অপিআই লকড"
+                  : "Sign-In Required | Telemetry Locked"
+                : isBn
                 ? `সক্রিয় ক্যাম্পেইন: ${incidents.length} | সার্বভৌম ইঞ্জিন (অনলাইন)`
                 : `Correlated Campaigns: ${incidents.length} | Sovereign Engine (Online)`}
             </span>
@@ -1191,9 +1211,11 @@ export const App: React.FC = () => {
 
         {isRawDrawerOpen && (
           <EventDetailDrawer
+            key={selectedEvent?.id ?? "none"}
             event={selectedEvent}
             onClose={() => setIsRawDrawerOpen(false)}
             onRetriage={handleRetriage}
+            onApproveDefense={handleApproveDefense}
             globalLanguage={globalLanguage}
             apiBase={API_BASE}
           />

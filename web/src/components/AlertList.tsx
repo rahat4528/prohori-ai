@@ -20,6 +20,8 @@ interface AlertListProps {
   onSelectEvent: (event: SecurityEvent) => void;
   globalLanguage: "en" | "bn";
   onTriggerDemo: () => void;
+  isBackendOffline?: boolean;
+  isAuthRequired?: boolean;
 }
 
 export const AlertList: React.FC<AlertListProps> = ({
@@ -27,7 +29,9 @@ export const AlertList: React.FC<AlertListProps> = ({
   selectedEventId,
   onSelectEvent,
   globalLanguage,
-  onTriggerDemo
+  onTriggerDemo,
+  isBackendOffline = false,
+  isAuthRequired = false
 }) => {
   const isBn = globalLanguage === "bn";
   const [filterSeverity, setFilterSeverity] = useState<string>("all");
@@ -201,10 +205,36 @@ export const AlertList: React.FC<AlertListProps> = ({
           >
             <ShieldCheck size={52} color="var(--navy)" />
             <h3 style={{ fontSize: "20px", fontWeight: 800, color: "var(--navy)", margin: 0 }}>
-              {isBn ? "কোনো হুমকি পাওয়া যায়নি" : "No Active Security Alerts"}
+              {events.length > 0
+                ? isBn
+                  ? "ফিল্টারের সাথে কোনো সতর্কতা মেলেনি"
+                  : "No Matching Alerts"
+                : isAuthRequired
+                ? isBn
+                  ? "সতর্কতা দেখতে সাইন ইন করুন"
+                  : "Sign In to Load Live Alerts"
+                : isBackendOffline
+                ? isBn
+                  ? "অফলাইন প্রিভিউ মোড"
+                  : "Offline Preview Mode"
+                : isBn
+                ? "কোনো হুমকি পাওয়া যায়নি"
+                : "No Active Security Alerts"}
             </h3>
             <p style={{ fontSize: "15px", maxWidth: "360px", color: "var(--navy-alpha-75)", margin: 0, lineHeight: 1.5 }}>
-              {isBn
+              {events.length > 0
+                ? isBn
+                  ? "সার্চ বা সিভিয়ারিটি ফিল্টার পরিবর্তন করে আবার চেষ্টা করুন।"
+                  : "Clear or adjust your severity filter or search text to view loaded alerts."
+                : isAuthRequired
+                ? isBn
+                  ? "অপারেটর সাইন-ইন সম্পন্ন হলে লাইভ সতর্কতা দেখাবে, অথবা 'ডেমো চালান' ক্লিক করে নমুনা দেখুন।"
+                  : "Sign in with PROHORI_API_KEY above to view live alerts, or click Run Demo for sample preview alerts."
+                : isBackendOffline
+                ? isBn
+                  ? "ব্যাকএন্ড সংযুক্ত নেই। সিমুলেটেড হুমকি বিশ্লেষণ দেখতে 'ডেমো চালান' ক্লিক করুন।"
+                  : "Backend API is not connected. Click 'Run Demo Now' to inspect labelled preview sample alerts."
+                : isBn
                 ? "সিস্টেম স্বাভাবিক রয়েছে। আক্রমণ শনাক্তকরণ ও এআই বিশ্লেষণ দেখতে 'ডেমো চালান' বোতামে ক্লিক করুন।"
                 : "All systems running normally. Click 'Run demo' above to test real threat triage and AI reasoning."}
             </p>

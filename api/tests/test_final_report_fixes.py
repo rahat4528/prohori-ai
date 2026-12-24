@@ -311,3 +311,227 @@ async def test_semantic_offline_citations_dos_and_heartbeat():
     assert hb_obj["citations"] == []
     assert hb_obj["mitre_technique"] is None
     assert hb_obj["requires_human_approval"] is False
+
+
+
+# ---------------------------------------------------------------------------
+# P0/P1 Presentation-Readiness Regression Tests (2026-12-24)
+# ---------------------------------------------------------------------------
+
+
+def test_p0_offline_firewall_ask_rejects_injection_and_supports_ipv6():
+    provider = DeterministicOfflineProvider()
+
+    # Injection / malformed IP must never be interpolated into shell rules
+    bad_ans, bad_cites = provider.generate_answer(
+        question="How do I block this IP with firewall commands?",
+        event_context={"details": {"source_ip": "999.999.1.1; rm -rf / #"}},
+        recent_events=[{"details": {"source_ip": "198.51.100.77"}}],
+        target_lang="en",
+    )
+    assert "rm -rf" not in bad_ans
+    assert "999.999.1.1" not in bad_ans
+    assert isinstance(bad_cites, list)
+
+    # Missing source_ip must NOT borrow an unrelated IP from recent_events
+    missing_ans, _ = provider.generate_answer(
+        question="Give me iptables block command",
+        event_context={"details": {}},
+        recent_events=[{"details": {"source_ip": "198.51.100.77"}}],
+        target_lang="en",
+    )
+    assert "198.51.100.77" not in missing_ans
+
+    # Valid IPv6 must emit ip6tables / ipv6 access-list commands
+    v6_ans, _ = provider.generate_answer(
+        question="Give me firewall command to block attacker",
+        event_context={"details": {"source_ip": "2001:db8::42"}},
+        recent_events=[],
+        target_lang="en",
+    )
+    assert "ip6tables" in v6_ans
+    assert "2001:db8::42" in v6_ans
+
+
+@pytest.mark.asyncio
+async def test_p0_offline_triage_unmatched_and_out_of_scope_ask():
+    provider = DeterministicOfflineProvider()
+
+    # Unmatched event with unrelated RAG context must NOT fabricate T1110.001 or steal CVE-2023-38606
+    raw = await provider.generate(
+        prompt=(
+            'Event:\n{\n  "source": "custom",\n  "type": "unclassified_telemetry",\n'
+            '  "details": {"note": "generic event"}\n}\n\n'
+            "Relevant Security Knowledge Context:\n[CVE-2023-38606] Unrelated RAG leakage"
+        ),
+        format="json",
+    )
+    verdict = json.loads(raw)
+    assert verdict["mitre_technique"] is None
+    assert "CVE-2023-38606" not in verdict["citations"]
+    assert "T1110.001" not in verdict["citations"]
+
+    # Out-of-scope ask must abstain instead of defaulting to Brute Force / recent_events
+    oop_ans, oop_cites = provider.generate_answer(
+        question="Give me a biryani recipe",
+        event_context={},
+        recent_events=[{"source": "deception", "type": "brute_force", "details": {"source_ip": "198.51.100.99"}}],
+        target_lang="en",
+    )
+    assert "Brute Force" not in oop_ans
+    assert oop_cites == []
+
+
+@pytest.mark.asyncio
+async def test_p0_triage_agent_unknown_event_has_no_mitre_technique():
+    from analyst.agents.triage import triage_agent
+
+    verdict = await triage_agent.triage_event(
+        {"source": "custom", "type": "health_ping", "details": {"note": "unclassified telemetry ping"}}
+    )
+    assert verdict["mitre_technique"] is None
+
+
+@pytest.mark.asyncio
+async def test_p0_ask_prioritizes_explicit_kb_id_and_grounds_citations():
+    from analyst.ask import analyst_assistant
+
+    res = await analyst_assistant.answer_question(
+        question="Explain MITRE T1110.001",
+        recent_events=[{"source": "discovery", "type": "cve_detected", "details": {"cve": "CVE-2021-44228"}}],
+        language_override="en",
+    )
+    assert "T1110.001" in res["citations"]
+
+
+@pytest.mark.asyncio
+async def test_p1_auth_login_exempt_during_unauthenticated_flood(monkeypatch):
+    monkeypatch.setenv("PROHORI_API_KEY", "flood-secret-key")
+    monkeypatch.setenv("DEMO_MODE", "false")
+
+    # Verify production app actually exempts /auth/login from RateLimitMiddleware
+    rl_mw = [
+        mw for mw in app.user_middleware
+        if getattr(mw, "cls", None) is RateLimitMiddleware
+    ]
+    assert rl_mw, "Expected RateLimitMiddleware on FastAPI app"
+    exempt_paths = list(rl_mw[0].kwargs.get("exempt_paths") or [])
+    assert "/auth/login" in exempt_paths
+
+    # Exercise exact exempt_paths + real auth_router under a triggered 429 flood
+    from api.app.routes.auth import router as auth_router
+
+    sub = FastAPI()
+    lim = SlidingWindowRateLimiter(window_seconds=10, max_requests=2, temp_block_seconds=30)
+    sub.add_middleware(
+        RateLimitMiddleware,
+        limiter=lim,
+        exempt_paths=exempt_paths,
+        exempt_predicate=is_authenticated_request,
+    )
+    sub.include_router(auth_router)
+
+    @sub.get("/events")
+    async def events_stub():
+        return {"events": []}
+
+    async with AsyncClient(transport=ASGITransport(app=sub), base_url="http://test") as client:
+        statuses = [(await client.get("/events")).status_code for _ in range(4)]
+        assert 429 in statuses, f"Expected flood on /events to trigger 429, got {statuses}"
+
+        # Operator login must remain reachable despite active IP flood block
+        login_resp = await client.post("/auth/login", json={"api_key": "flood-secret-key"})
+        assert login_resp.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_p1_audit_approve_rejects_special_ip_targets(clean_final_db, monkeypatch):
+    monkeypatch.setenv("PROHORI_API_KEY", "special-ip-secret")
+    headers = {"X-API-Key": "special-ip-secret"}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        for special_ip in ("0.0.0.0", "255.255.255.255", "224.0.0.1", "fe80::1", "::1", "127.0.0.1"):
+            resp = await client.post(
+                "/audit/approve",
+                headers=headers,
+                json={
+                    "action_id": "ACT-SPECIAL-IP",
+                    "target": special_ip,
+                    "action_type": "FIREWALL_BLOCK_IP",
+                },
+            )
+            assert resp.status_code == 400, f"Expected 400 for {special_ip}, got {resp.status_code}"
+
+
+def test_p0_weak_or_placeholder_api_key_rejected(monkeypatch):
+    from api.app.auth import get_configured_api_key
+
+    for bad_key in ("CHANGE_ME_GENERATE_RANDOM_KEY", "<paste-key-here>", "short", "secret"):
+        monkeypatch.setenv("PROHORI_API_KEY", bad_key)
+        assert get_configured_api_key() is None, f"Weak/placeholder key should be rejected: {bad_key}"
+
+
+@pytest.mark.asyncio
+async def test_p1_ingest_normalizes_spoofed_occurrence_count(clean_final_db, monkeypatch):
+    monkeypatch.setenv("PROHORI_API_KEY", "ingest-norm-secret")
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.post(
+            "/events",
+            headers={"X-API-Key": "ingest-norm-secret"},
+            json={
+                "source": "honeypot",
+                "severity": "medium",
+                "type": "honeypot_probe",
+                "details": {
+                    "source_ip": "198.51.100.44",
+                    "occurrence_count": 9999,
+                    "deduplicated": True,
+                },
+            },
+        )
+        assert resp.status_code == 201
+        details = resp.json()["details"]
+        assert details["occurrence_count"] == 1
+        assert "deduplicated" not in details
+
+
+def test_p1_redaction_scrubs_pem_card_phone_privkey_cookie_otp():
+    from analyst.redaction import redact_data
+
+    scrubbed = redact_data(
+        {
+            "privkey": "secret-pem-body",
+            "cookie": "sid=abc123",
+            "otp": "948271",
+            "notes": (
+                "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAK\n-----END RSA PRIVATE KEY----- "
+                "card 4111 2222 3333 4444 phone +8801712345678"
+            ),
+        }
+    )
+    assert scrubbed["privkey"] == "[REDACTED_CREDENTIAL]"
+    assert scrubbed["cookie"] == "[REDACTED_CREDENTIAL]"
+    assert scrubbed["otp"] == "[REDACTED_CREDENTIAL]"
+    assert "MIIEowIBAAK" not in scrubbed["notes"]
+    assert "4111 2222 3333 4444" not in scrubbed["notes"]
+    assert "+8801712345678" not in scrubbed["notes"]
+
+
+@pytest.mark.asyncio
+async def test_p1_ratelimiter_trailing_slash_not_exempt():
+    sub = FastAPI()
+    lim = SlidingWindowRateLimiter(window_seconds=10, max_requests=1, temp_block_seconds=30)
+    sub.add_middleware(RateLimitMiddleware, limiter=lim, exempt_paths=["/healthz"])
+
+    @sub.get("/healthz")
+    async def hz():
+        return {"ok": True}
+
+    @sub.get("/healthz/")
+    async def hz_slash():
+        return {"ok": True}
+
+    async with AsyncClient(transport=ASGITransport(app=sub), base_url="http://test") as client:
+        assert (await client.get("/healthz")).status_code == 200
+        assert (await client.get("/healthz")).status_code == 200
+        assert (await client.get("/healthz/")).status_code == 200
+        assert (await client.get("/healthz/")).status_code == 429

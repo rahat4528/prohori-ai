@@ -261,7 +261,7 @@ def build_pptx() -> None:
     p2.space_after = Pt(16)
 
     for line in [
-        "100% On-Premises Sovereign Mode (Zero cloud log leaks)",
+        "100% Air-Gapped in Default Sovereign Mode (Zero cloud leaks)",
         "~32 ms instant offline triage + local Llama 3.2 option",
         "Human-in-the-Loop containment + SHA-256 audit chain",
         "Event Date: 26 Dec 2026  ·  DIU Ashulia, Dhaka",
@@ -294,9 +294,7 @@ def build_pptx() -> None:
     add_notes(
         s1,
         "[0:00–0:15 | Mahamudol Hasan Rahat — Team Lead · Full-Stack Developer]\n"
-        "Assalamu Alaikum judges. We are Team Orionids from the International AI Builders Congress 2026 at DIU. "
-        "We built Prohori AI — Bangladesh's self-hostable, bilingual AI Security Operations Center that protects local institutions "
-        "without sending sensitive security logs to foreign clouds.",
+        "Assalamu Alaikum judges. We are Team Orionids in SecureAI. We built Prohori AI — Bangladesh's sovereign, bilingual AI Security Operations Center that never leaks internal logs abroad.",
     )
 
     # ── SLIDE 2: Problem Statement (0:15–0:30 · Rahat)
@@ -332,9 +330,8 @@ def build_pptx() -> None:
     add_notes(
         s2,
         "[0:15–0:30 | Mahamudol Hasan Rahat]\n"
-        "Local hospitals, universities, and SMEs have one or two IT officers—not a 24/7 security team. "
-        "Enterprise tools are too expensive, cloud SIEMs expose internal network logs outside the country, "
-        "and cryptic English alerts leave local admins unsure what is actually under attack.",
+        "Universities, clinics, and SMEs rely on one or two IT staff—not a 24/7 SOC. "
+        "Commercial SIEMs cost too much, and cryptic English alerts leave teams blind at 2 AM.",
     )
 
     # ── SLIDE 3: Architecture & Core Backend (0:30–0:48 · Rahat)
@@ -378,10 +375,8 @@ def build_pptx() -> None:
     add_notes(
         s3,
         "[0:30–0:48 | Mahamudol Hasan Rahat]\n"
-        "I designed the core FastAPI event bus on port 8000 and multi-port topology. "
-        "Every endpoint is fail-closed with API key and HttpOnly session cookies. Telemetry is scrubbed of passwords "
-        "and tokens immediately, persisted across Postgres with automatic SQLite fallback, and pushed live over WebSockets. "
-        "Now Fahim will explain our three defensive sensors.",
+        "I engineered our 5-service FastAPI core on port 8000. Every endpoint fails closed via API keys and HttpOnly cookies, "
+        "scrubs secrets before storage, falls back cleanly to SQLite, and streams live alerts. Next, Fahim covers sensors.",
     )
 
     # ── SLIDE 4: Three Defensive Sensors (0:48–1:04 · Fahim)
@@ -420,10 +415,8 @@ def build_pptx() -> None:
     add_notes(
         s4,
         "[0:48–1:04 | Fahim Safwan — Full-Stack Developer]\n"
-        "Thank you Rahat. I built the three defensive sensors feeding Prohori. "
-        "Port 8081 runs our safe deception honeypot—never storing plaintext passwords or running shell commands. "
-        "Port 8082 is our sliding-window API Abuse Guard that blocks flood bursts with HTTP 429. "
-        "And port 8083 is our fail-closed Discovery Scanner locked to allowlisted lab IPs.",
+        "Thanks Rahat. I built three defensive sensors: our Deception Honeypot on 8081 storing metadata without plaintext passwords, "
+        "Abuse Guard proxy on 8082 blocking bursts, and Discovery Scanner on 8083 locked against SSRF.",
     )
 
     # ── SLIDE 5: Real-Time Wi-Fi Discovery & Ingestion Pipeline (1:04–1:20 · Fahim)
@@ -467,9 +460,8 @@ def build_pptx() -> None:
     add_notes(
         s5,
         "[1:04–1:20 | Fahim Safwan]\n"
-        "On the local Wi-Fi, Prohori also discovers connected routers, laptops, and phones, spotting risky open ports like Windows SMB 445 "
-        "or unencrypted router port 80 and marking likely attack targets. Every alert passes through secret scrubbing, 32-millisecond triage, "
-        "and campaign correlation in real time. Now Adnan will explain the AI intelligence core.",
+        "Prohori also maps connected Wi-Fi devices—routers, laptops, and phones—flagging risky open ports like SMB 445 "
+        "or router HTTP 80 while streaming scrubbed, correlated alerts in real time. Now Adnan covers AI.",
     )
 
     # ── SLIDE 6: Dual-Plane AI Core & Grounded RAG (1:20–1:46 · Adnan)
@@ -527,11 +519,8 @@ def build_pptx() -> None:
     add_notes(
         s6,
         "[1:20–1:46 | Adnan Sami — AI / ML Engineer]\n"
-        "Thank you Fahim. Commercial AI wrappers fail when internet drops or models hallucinate. I engineered a dual-plane AI core. "
-        "Plane 1 is our deterministic offline engine: it triages alerts in roughly 32 milliseconds with zero external API keys and generates "
-        "our English and Bangla shift handover reports. Every verdict retrieves from our 31 curated MITRE, CVE, and CWE records, and a strict "
-        "grounding filter strips any unindexed citation IDs. When deeper reasoning is enabled, Plane 2 runs Ollama Llama 3.2 locally in the background. "
-        "Next, Nehal will show our user experience design.",
+        "Thanks Fahim. Cloud LLM wrappers fail offline or hallucinate. Our Dual-Plane AI Core triages in ~32 milliseconds offline with zero keys, "
+        "drives EN/BN handover reports, grounds every verdict in 31 curated MITRE, CVE, and CWE records, and optionally adds local Ollama Llama 3.2.",
     )
 
     # ── SLIDE 7: 5-Second UX & Native Bilingual Console (1:46–2:03 · Nehal)
@@ -568,9 +557,8 @@ def build_pptx() -> None:
     add_notes(
         s7,
         "[1:46–2:03 | AS Nehal — UX Designer]\n"
-        "Thank you Adnan. Even accurate alerts are useless if an IT officer panics. I designed a calm two-column workspace for five-second "
-        "comprehension: alerts on the left, plain-language explanation and remediation steps on the right. "
-        "With one click, the entire console—narratives, Q&A, Wi-Fi safety check, and handover report—switches to natural Bengali.",
+        "Thanks Adnan. Good detection fails if the interface causes panic. I designed a calm two-column console for 5-second clarity—"
+        "plus one-click Bangla switching across alerts, Q&A, Wi-Fi checks, and handover reports.",
     )
 
     # ── SLIDE 8: Strict 90/10 Design System (2:03–2:18 · Nehal)
@@ -629,9 +617,8 @@ def build_pptx() -> None:
     add_notes(
         s8,
         "[2:03–2:18 | AS Nehal]\n"
-        "Every screen strictly uses three colors: Navy and Cream for 96 percent calm readability with 13.7-to-1 WCAG AAA contrast, "
-        "and Coral strictly on action buttons like Approve Defense. All fonts are bundled locally so the UI stays 100% air-gapped. "
-        "Now Rajimul will present our Human-in-the-Loop workflow, product verification, and rollout.",
+        "Every view enforces our 90/10 design system: Navy and Cream deliver 13.7-to-1 WCAG AAA contrast, "
+        "Coral highlights critical actions, and local fonts eliminate external CDNs in default Sovereign Mode. Next, Rajimul.",
     )
 
     # ── SLIDE 9: Human-in-the-Loop Safety & Hash-Chained Audit (2:18–2:34 · Rajimul)
@@ -649,7 +636,7 @@ def build_pptx() -> None:
         "Safe Containment + Accountability",
         [
             "AI recommends blocks; humans must click Approve",
-            "Validates target IPs (HTTP 422 on invalid input)",
+            "Validates target IPs (HTTP 422 / 400 on unsafe targets)",
             "Updates software rate-limiter denylist & incident state",
             "Commits SHA-256 hash-chained row (/audit/verify)",
             "Generates 1-click EN/BN Morning Handover Report",
@@ -665,9 +652,8 @@ def build_pptx() -> None:
     add_notes(
         s9,
         "[2:18–2:34 | Rajimul Islam — Product]\n"
-        "Thank you Nehal. From a product safety standpoint, Prohori never blocks traffic autonomously. The operator reviews the recommended "
-        "firewall command and clicks Approve Defense. That enforces the block on our software denylist, updates the incident status, "
-        "writes a SHA-256 hash-chained audit entry, and feeds our morning EN/BN handover report.",
+        "Thanks Nehal. Prohori enforces Human-in-the-Loop governance—it never blocks silently. "
+        "Clicking Approve Defense updates our software denylist, verifies target IPs, and commits a SHA-256 hash-chained audit entry verified via /audit/verify.",
     )
 
     # ── SLIDE 10: Verified Engineering & Security Quality (2:34–2:45 · Rajimul)
@@ -676,13 +662,13 @@ def build_pptx() -> None:
     add_slide_chrome(
         s10, 10, total,
         "09  ·  Verified Production Readiness",
-        "Tested End-to-End: 118 Automated Checks Passing",
+        "Tested End-to-End: 132 Automated Checks Passing",
         "Rajimul Islam (Product)", "2:34–2:45",
     )
     metrics = [
-        ("112", "PYTEST TESTS PASS\n(API, Auth, AI, Sensors)"),
-        ("6", "VITEST UI TESTS\n(Banner, HITL, Handover)"),
-        ("94", "MYPY SOURCE FILES\n(0 Type Errors · Ruff Clean)"),
+        ("123", "PYTEST TESTS PASS\n(API, Auth, AI, Sensors)"),
+        ("9", "VITEST UI TESTS\n(Banner, HITL, Handover)"),
+        ("96", "MYPY SOURCE FILES\n(0 Type Errors · Ruff Clean)"),
         ("100%", "90/10 PALETTE\n(27 Files · Vite Clean)"),
     ]
     for i, (val, lbl) in enumerate(metrics):
@@ -722,8 +708,8 @@ def build_pptx() -> None:
     add_notes(
         s10,
         "[2:34–2:45 | Rajimul Islam]\n"
-        "Every claim is backed by verification: 112 backend pytest tests, 6 frontend Vitest smoke tests, clean Ruff, Mypy across 94 files, "
-        "100% palette compliance, fail-closed authentication, and one-click local deployment on Windows and Linux.",
+        "Our build passes 123 pytest tests, 9 Vitest UI tests, Ruff, Mypy across 96 files, and 100% palette checks—"
+        "with one-click Windows and Linux launchers.",
     )
 
     # ── SLIDE 11: Target Users, Feasibility & Business Hypothesis (2:45–2:55 · Rajimul)
@@ -764,8 +750,7 @@ def build_pptx() -> None:
     add_notes(
         s11,
         "[2:45–2:55 | Rajimul Islam]\n"
-        "Our product targets universities, SMEs, and regional clinics running on standard PCs. We offer an open-source Community Edition at zero "
-        "software cost, alongside an enterprise on-premises support tier for compliance, syslog forwarding, and multi-node scaling.",
+        "We target universities, SMEs, and clinics on standard PCs—launching with a $0 open-source core plus an enterprise on-premises support hypothesis.",
     )
 
     # ── SLIDE 12: Closing, QR Code & Team Summary (2:55–3:00 · All / Rahat)
@@ -806,22 +791,32 @@ def build_pptx() -> None:
 
     add_picture_fit(s12, QR_PATH, 9.25, 2.38, 3.13, 3.13)
 
-    qfoot = s12.shapes.add_textbox(Inches(9.05), Inches(5.68), Inches(3.53), Inches(0.9))
+    qfoot = s12.shapes.add_textbox(Inches(9.05), Inches(5.65), Inches(3.53), Inches(0.4))
     qtf = qfoot.text_frame
     qtf.word_wrap = True
     qp = qtf.paragraphs[0]
     qp.alignment = PP_ALIGN.CENTER
-    qp.text = "cloudcampbd.com/ai-builders-congress\n112 Pytest + 6 Vitest · Ready for Q&A"
+    qp.text = "cloudcampbd.com/ai-builders-congress"
     qp.font.name = "Arial"
     qp.font.size = Pt(11)
     qp.font.bold = True
     qp.font.color.rgb = NAVY
 
+    qfoot2 = s12.shapes.add_textbox(Inches(9.05), Inches(6.05), Inches(3.53), Inches(0.45))
+    qtf2 = qfoot2.text_frame
+    qtf2.word_wrap = True
+    qp2 = qtf2.paragraphs[0]
+    qp2.alignment = PP_ALIGN.CENTER
+    qp2.text = "123 Pytest + 9 Vitest · Ready for Q&A"
+    qp2.font.name = "Arial"
+    qp2.font.size = Pt(10.5)
+    qp2.font.bold = True
+    qp2.font.color.rgb = CORAL
+
     add_notes(
         s12,
-        "[2:55–3:00 | Rajimul / Rahat]\n"
-        "Prohori AI makes resilient, sovereign cyber defense accessible in Bengali and English for every local institution. "
-        "Scan the QR code to inspect our repository. Thank you — we welcome your questions!",
+        "[2:55–3:00 | Rajimul / All 5]\n"
+        "Prohori AI brings sovereign cyber defense to our mother tongue. Scan the QR code to explore. We're ready for Q&A!",
     )
 
     prs.save(str(PPTX_PATH))
@@ -849,18 +844,18 @@ SCRIPT_MD = """# Prohori AI ("প্রহরী") — 3-Minute (180s) 5-Member 
 
 | Slide | Time | Speaker (Exact Role) | Spoken Script |
 |:---:|---|---|---|
-| **1** | `0:00–0:15` | **Mahamudol Hasan Rahat** *(Team Lead · Full-Stack Developer)* | "Assalamu Alaikum judges. We are Team Orionids competing in SecureAI. We built **Prohori AI (প্রহরী)** — Bangladesh's self-hostable, bilingual AI Security Operations Center that protects organizations without sending internal security logs to foreign clouds." |
-| **2** | `0:15–0:30` | **Mahamudol Hasan Rahat** | "Universities, regional clinics, and SMEs have one or two IT staff—never a 24/7 SOC team. Commercial SIEMs cost too much, cloud tools risk national data sovereignty, and cryptic English alerts leave local admins guessing during 2 AM attacks." |
-| **3** | `0:30–0:48` | **Mahamudol Hasan Rahat** | "I engineered our core 5-service architecture around FastAPI on port 8000. All routes fail closed with API keys and HttpOnly cookies, scrub secrets before storage, fall back seamlessly from Postgres to SQLite, and stream updates live over WebSockets. Next, Fahim will cover our sensors." |
-| **4** | `0:48–1:04` | **Fahim Safwan** *(Full-Stack Developer)* | "Thanks Rahat. I built three defensive sensors: our isolated Deception Honeypot on port 8081 that logs password metadata without ever storing plaintext credentials; our API Abuse Guard proxy on 8082 blocking flood bursts; and our allowlisted Discovery Scanner on 8083 with strict SSRF protection." |
-| **5** | `1:04–1:20` | **Fahim Safwan** | "Prohori also maps connected Wi-Fi devices—routers, laptops, and phones—identifying risky open ports like Windows SMB 445 or unencrypted router HTTP 80 and highlighting likely targets. Every alert flows cleanly from sensors through scrubbing, 32-millisecond triage, and campaign correlation to the console." |
-| **6** | `1:20–1:46` | **Adnan Sami** *(AI / ML Engineer)* | "Thank you Fahim. Commercial LLM wrappers break offline or hallucinate. I designed a Dual-Plane AI Core: Plane 1 triages offline in ~32 milliseconds with zero API keys and generates deterministic EN/BN Shift Handover Reports. Every verdict is grounded against 31 curated MITRE ATT&CK, CVE, and CWE records with a strict citation filter. Optional Plane 2 adds local Ollama Llama 3.2 enrichment asynchronously." |
-| **7** | `1:46–2:03` | **AS Nehal** *(UX Designer)* | "Thanks Adnan. Even smart detection fails if an interface causes panic. I designed a two-column console for 5-second clarity: live alerts on the left, plain-language What/Why/Fix guidance on the right—and a single click switches the entire triage, Q&A, Wi-Fi safety check, and handover report into native Bengali." |
-| **8** | `2:03–2:18` | **AS Nehal** | "Every screen follows our strict 90/10 design system: calm Navy and Cream surfaces deliver 13.7-to-1 WCAG AAA contrast, while Coral highlights only critical action buttons. Fonts are bundled locally so the interface makes zero external CDN calls. Rajimul will now close with governance and product impact." |
-| **9** | `2:18–2:34` | **Rajimul Islam** *(Product)* | "Thanks Nehal. From a product safety perspective, Prohori enforces strict Human-in-the-Loop control. It never executes destructive firewall cuts silently—an operator clicks **Approve Defense**, which enforces the block on our software denylist and records a SHA-256 hash-chained audit entry verified via `/audit/verify`." |
-| **10** | `2:34–2:45` | **Rajimul Islam** | "Our build is verified end-to-end: 112 backend pytest tests, 6 frontend Vitest smoke tests, clean Ruff linting, Mypy type checks across 94 files, and 100% 90/10 palette compliance, with one-click Windows and Linux launchers." |
-| **11** | `2:45–2:55` | **Rajimul Islam** | "Target adopters are universities, SMEs, and regional hospitals running standard PCs. We launch with a $0 open-source Community Core alongside an enterprise on-premises support hypothesis for custom feeds and SLA." |
-| **12** | `2:55–3:00` | **Rajimul Islam** *(All 5 on stage)* | "**Prohori AI** delivers sovereign cyber defense in our mother tongue. Scan the QR code to explore our repository and live demo. Thank you—we're ready for Q&A!" |
+| **1** | `0:00–0:15` | **Mahamudol Hasan Rahat** *(Team Lead · Full-Stack Developer)* | "Assalamu Alaikum judges. We are Team Orionids in SecureAI. We built **Prohori AI (প্রহরী)** — Bangladesh's sovereign, bilingual AI Security Operations Center that never leaks internal logs abroad." |
+| **2** | `0:15–0:30` | **Mahamudol Hasan Rahat** | "Universities, clinics, and SMEs rely on one or two IT staff—not a 24/7 SOC. Commercial SIEMs cost too much, and cryptic English alerts leave teams blind at 2 AM." |
+| **3** | `0:30–0:48` | **Mahamudol Hasan Rahat** | "I engineered our 5-service FastAPI core on port 8000. Every endpoint fails closed via API keys and HttpOnly cookies, scrubs secrets before storage, falls back cleanly to SQLite, and streams live alerts. Next, Fahim covers sensors." |
+| **4** | `0:48–1:04` | **Fahim Safwan** *(Full-Stack Developer)* | "Thanks Rahat. I built three defensive sensors: our Deception Honeypot on 8081 storing metadata without plaintext passwords, Abuse Guard proxy on 8082 blocking bursts, and Discovery Scanner on 8083 locked against SSRF." |
+| **5** | `1:04–1:20` | **Fahim Safwan** | "Prohori also maps connected Wi-Fi devices—routers, laptops, and phones—flagging risky open ports like SMB 445 or router HTTP 80 while streaming scrubbed, correlated alerts in real time. Now Adnan covers AI." |
+| **6** | `1:20–1:46` | **Adnan Sami** *(AI / ML Engineer)* | "Thanks Fahim. Cloud LLM wrappers fail offline or hallucinate. Our Dual-Plane AI Core triages in ~32 milliseconds offline with zero keys, drives EN/BN handover reports, grounds every verdict in 31 curated MITRE, CVE, and CWE records, and optionally adds local Ollama Llama 3.2." |
+| **7** | `1:46–2:03` | **AS Nehal** *(UX Designer)* | "Thanks Adnan. Good detection fails if the interface causes panic. I designed a calm two-column console for 5-second clarity—plus one-click Bangla switching across alerts, Q&A, Wi-Fi checks, and handover reports." |
+| **8** | `2:03–2:18` | **AS Nehal** | "Every view enforces our 90/10 design system: Navy and Cream deliver 13.7-to-1 WCAG AAA contrast, Coral highlights critical actions, and local fonts eliminate external CDNs in default Sovereign Mode. Next, Rajimul." |
+| **9** | `2:18–2:34` | **Rajimul Islam** *(Product)* | "Thanks Nehal. Prohori enforces Human-in-the-Loop governance—it never blocks silently. Clicking Approve Defense updates our software denylist, verifies target IPs, and commits a SHA-256 hash-chained audit entry verified via `/audit/verify`." |
+| **10** | `2:34–2:45` | **Rajimul Islam** | "Our build passes 123 pytest tests, 9 Vitest UI tests, Ruff, Mypy across 96 files, and 100% palette checks—with one-click Windows and Linux launchers." |
+| **11** | `2:45–2:55` | **Rajimul Islam** | "We target universities, SMEs, and clinics on standard PCs—launching with a $0 open-source core plus an enterprise on-premises support hypothesis." |
+| **12** | `2:55–3:00` | **Rajimul Islam** *(All 5 on stage)* | "**Prohori AI** brings sovereign cyber defense to our mother tongue. Scan the QR code to explore. We're ready for Q&A!" |
 """
 
 
@@ -1131,7 +1126,7 @@ def build_boxed_pdf() -> None:
   <div class="kpi-box"><div class="kpi-val">5 Services</div><div class="kpi-lbl">Ports 3000 · 8000 · 8081–8083</div></div>
   <div class="kpi-box"><div class="kpi-val">~32 ms</div><div class="kpi-lbl">Offline Median Triage</div></div>
   <div class="kpi-box"><div class="kpi-val">31 Docs</div><div class="kpi-lbl">16 MITRE + 8 CVE + 7 CWE</div></div>
-  <div class="kpi-box"><div class="kpi-val">112 + 6</div><div class="kpi-lbl">Pytest + Vitest Passing</div></div>
+  <div class="kpi-box"><div class="kpi-val">123 + 9</div><div class="kpi-lbl">Pytest + Vitest Passing</div></div>
 </div>
 
 <h2 class="section-title">Section 1 · What Prohori AI Is &amp; Who Built What (Team Orionids)</h2>
@@ -1271,12 +1266,12 @@ def build_boxed_pdf() -> None:
   <div class="tool-card">
     <div class="tool-name">Pytest · Vitest · Testing Library</div>
     <div class="tool-role">Automated Test Suites</div>
-    <div class="tool-desc">Verifies 112 backend/sensor/auth tests and 6 React smoke tests (DEMO banner, HITL, handover).<br><a href="https://pytest.org/">pytest.org</a> · <a href="https://vitest.dev/">vitest.dev</a></div>
+    <div class="tool-desc">Verifies 123 backend/sensor/auth tests and 9 React smoke tests (DEMO banner, HITL, Reset confirm, Ask error, handover).<br><a href="https://pytest.org/">pytest.org</a> · <a href="https://vitest.dev/">vitest.dev</a></div>
   </div>
   <div class="tool-card">
     <div class="tool-name">Ruff · Mypy · Oxlint · Palette Lint</div>
     <div class="tool-role">Static Analysis &amp; WCAG</div>
-    <div class="tool-desc">Enforces code quality across 94 Python files, zero JS lint errors, and strict Navy/Cream/Coral hexes.<br><a href="https://docs.astral.sh/ruff/">docs.astral.sh/ruff</a></div>
+    <div class="tool-desc">Enforces code quality across 96 Python files, zero Oxlint warnings/errors, and strict Navy/Cream/Coral hexes.<br><a href="https://docs.astral.sh/ruff/">docs.astral.sh/ruff</a></div>
   </div>
   <div class="tool-card">
     <div class="tool-name">Playwright &amp; python-pptx</div>
@@ -1352,18 +1347,18 @@ git sparse-checkout set api analyst knowledge sensors web scripts infra</pre>
     <tr><th style="width:7%">Slide</th><th style="width:11%">Time</th><th style="width:24%">Presenter &amp; Role</th><th style="width:58%">Word-for-Word Spoken Line</th></tr>
   </thead>
   <tbody>
-    <tr><td><strong>1</strong></td><td><code>0:00–0:15</code></td><td><strong>Mahamudol Hasan Rahat</strong><br><em>Team Lead · Full-Stack Dev</em></td><td>"Assalamu Alaikum judges. We are Team Orionids competing in SecureAI. We built <strong>Prohori AI (প্রহরী)</strong> — Bangladesh's self-hostable, bilingual AI Security Operations Center that protects institutions without sending internal security logs to foreign clouds."</td></tr>
-    <tr><td><strong>2</strong></td><td><code>0:15–0:30</code></td><td><strong>Mahamudol Hasan Rahat</strong></td><td>"Universities, regional clinics, and SMEs have 1–2 IT staff—never a 24/7 SOC team. Commercial SIEMs cost too much, cloud tools risk national data sovereignty, and cryptic English alerts leave local admins guessing during 2 AM attacks."</td></tr>
-    <tr><td><strong>3</strong></td><td><code>0:30–0:48</code></td><td><strong>Mahamudol Hasan Rahat</strong></td><td>"I engineered our 5-service architecture around FastAPI on port 8000. All routes fail closed with API keys and HttpOnly cookies, scrub secrets before storage, fall back cleanly from Postgres to SQLite, and broadcast over WebSockets. Next, Fahim covers our sensors."</td></tr>
-    <tr><td><strong>4</strong></td><td><code>0:48–1:04</code></td><td><strong>Fahim Safwan</strong><br><em>Full-Stack Developer</em></td><td>"Thanks Rahat. I built three defensive sensors: Deception Honeypot (8081) logging password metadata with zero plaintext storage; API Abuse Guard (8082) blocking flood bursts; and Discovery Scanner (8083) locked to allowlisted IPs against SSRF."</td></tr>
-    <tr><td><strong>5</strong></td><td><code>1:04–1:20</code></td><td><strong>Fahim Safwan</strong></td><td>"Prohori also maps connected Wi-Fi devices—routers, laptops, and phones—flagging risky open ports like Windows SMB 445 or router HTTP 80 and marking likely attack targets as telemetry flows through scrubbing and correlation."</td></tr>
-    <tr><td><strong>6</strong></td><td><code>1:20–1:46</code></td><td><strong>Adnan Sami</strong><br><em>AI / ML Engineer</em></td><td>"Thanks Fahim. Commercial LLM wrappers fail offline or hallucinate. Our Dual-Plane AI Core runs Plane 1 offline in ~32 ms with zero API keys and powers our EN/BN Shift Handover Reports, retrieving from 31 curated MITRE, CVE, and CWE docs with a strict citation filter. Optional Plane 2 adds local Ollama Llama 3.2 asynchronously."</td></tr>
-    <tr><td><strong>7</strong></td><td><code>1:46–2:03</code></td><td><strong>AS Nehal</strong><br><em>UX Designer</em></td><td>"Thanks Adnan. Good detection fails if the UI overwhelms staff. I designed a 2-column workspace for 5-second clarity—live alerts on the left, plain-language What/Why/Fix on the right—plus 1-click English-to-Bangla translation across every card, chat, Wi-Fi check, and handover view."</td></tr>
-    <tr><td><strong>8</strong></td><td><code>2:03–2:18</code></td><td><strong>AS Nehal</strong></td><td>"Every view enforces our 90/10 design system: calm Navy and Cream surfaces give 13.7-to-1 WCAG AAA contrast, Coral marks only critical actions, and bundled fonts eliminate external CDNs. Rajimul will cover governance and impact."</td></tr>
-    <tr><td><strong>9</strong></td><td><code>2:18–2:34</code></td><td><strong>Rajimul Islam</strong><br><em>Product</em></td><td>"Thanks Nehal. Prohori enforces Human-in-the-Loop governance—it never cuts traffic silently. When an operator clicks Approve Defense, it blocks the IP on our software denylist and appends a SHA-256 hash-chained entry verified via <code>/audit/verify</code>."</td></tr>
-    <tr><td><strong>10</strong></td><td><code>2:34–2:45</code></td><td><strong>Rajimul Islam</strong></td><td>"Our build passes 112 backend pytest tests, 6 Vitest smoke tests, Ruff lint, Mypy across 94 files, and 100% 90/10 palette audits, with 1-click Windows and Linux launchers."</td></tr>
-    <tr><td><strong>11</strong></td><td><code>2:45–2:55</code></td><td><strong>Rajimul Islam</strong></td><td>"Target adopters are universities, SMEs, and clinics on standard PCs—launching with a $0 open-source Community Core alongside an enterprise on-premises support hypothesis for compliance and multi-node scale."</td></tr>
-    <tr><td><strong>12</strong></td><td><code>2:55–3:00</code></td><td><strong>Rajimul Islam</strong> (All 5)</td><td>"<strong>Prohori AI</strong> brings sovereign cyber defense to our mother tongue. Scan the QR code to explore our repository and live demo. Thank you!"</td></tr>
+    <tr><td><strong>1</strong></td><td><code>0:00–0:15</code></td><td><strong>Mahamudol Hasan Rahat</strong><br><em>Team Lead · Full-Stack Dev</em></td><td>"Assalamu Alaikum judges. We are Team Orionids in SecureAI. We built <strong>Prohori AI (প্রহরী)</strong> — Bangladesh's sovereign, bilingual AI Security Operations Center that never leaks internal logs abroad."</td></tr>
+    <tr><td><strong>2</strong></td><td><code>0:15–0:30</code></td><td><strong>Mahamudol Hasan Rahat</strong></td><td>"Universities, clinics, and SMEs rely on one or two IT staff—not a 24/7 SOC. Commercial SIEMs cost too much, and cryptic English alerts leave teams blind at 2 AM."</td></tr>
+    <tr><td><strong>3</strong></td><td><code>0:30–0:48</code></td><td><strong>Mahamudol Hasan Rahat</strong></td><td>"I engineered our 5-service FastAPI core on port 8000. Every endpoint fails closed via API keys and HttpOnly cookies, scrubs secrets before storage, falls back cleanly to SQLite, and streams live alerts. Next, Fahim covers sensors."</td></tr>
+    <tr><td><strong>4</strong></td><td><code>0:48–1:04</code></td><td><strong>Fahim Safwan</strong><br><em>Full-Stack Developer</em></td><td>"Thanks Rahat. I built three defensive sensors: our Deception Honeypot on 8081 storing metadata without plaintext passwords, Abuse Guard proxy on 8082 blocking bursts, and Discovery Scanner on 8083 locked against SSRF."</td></tr>
+    <tr><td><strong>5</strong></td><td><code>1:04–1:20</code></td><td><strong>Fahim Safwan</strong></td><td>"Prohori also maps connected Wi-Fi devices—routers, laptops, and phones—flagging risky open ports like SMB 445 or router HTTP 80 while streaming scrubbed, correlated alerts in real time. Now Adnan covers AI."</td></tr>
+    <tr><td><strong>6</strong></td><td><code>1:20–1:46</code></td><td><strong>Adnan Sami</strong><br><em>AI / ML Engineer</em></td><td>"Thanks Fahim. Cloud LLM wrappers fail offline or hallucinate. Our Dual-Plane AI Core triages in ~32 milliseconds offline with zero keys, drives EN/BN handover reports, grounds every verdict in 31 curated MITRE, CVE, and CWE records, and optionally adds local Ollama Llama 3.2."</td></tr>
+    <tr><td><strong>7</strong></td><td><code>1:46–2:03</code></td><td><strong>AS Nehal</strong><br><em>UX Designer</em></td><td>"Thanks Adnan. Good detection fails if the interface causes panic. I designed a calm two-column console for 5-second clarity—plus one-click Bangla switching across alerts, Q&amp;A, Wi-Fi checks, and handover reports."</td></tr>
+    <tr><td><strong>8</strong></td><td><code>2:03–2:18</code></td><td><strong>AS Nehal</strong></td><td>"Every view enforces our 90/10 design system: Navy and Cream deliver 13.7-to-1 WCAG AAA contrast, Coral highlights critical actions, and local fonts eliminate external CDNs in default Sovereign Mode. Next, Rajimul."</td></tr>
+    <tr><td><strong>9</strong></td><td><code>2:18–2:34</code></td><td><strong>Rajimul Islam</strong><br><em>Product</em></td><td>"Thanks Nehal. Prohori enforces Human-in-the-Loop governance—it never blocks silently. Clicking Approve Defense updates our software denylist, verifies target IPs, and commits a SHA-256 hash-chained audit entry verified via <code>/audit/verify</code>."</td></tr>
+    <tr><td><strong>10</strong></td><td><code>2:34–2:45</code></td><td><strong>Rajimul Islam</strong></td><td>"Our build passes 123 pytest tests, 9 Vitest UI tests, Ruff, Mypy across 96 files, and 100% palette checks—with one-click Windows and Linux launchers."</td></tr>
+    <tr><td><strong>11</strong></td><td><code>2:45–2:55</code></td><td><strong>Rajimul Islam</strong></td><td>"We target universities, SMEs, and clinics on standard PCs—launching with a $0 open-source core plus an enterprise on-premises support hypothesis."</td></tr>
+    <tr><td><strong>12</strong></td><td><code>2:55–3:00</code></td><td><strong>Rajimul Islam</strong> (All 5)</td><td>"<strong>Prohori AI</strong> brings sovereign cyber defense to our mother tongue. Scan the QR code to explore. We're ready for Q&amp;A!"</td></tr>
   </tbody>
 </table>
 
@@ -1387,7 +1382,7 @@ git sparse-checkout set api analyst knowledge sensors web scripts infra</pre>
       <li><strong>Auth &amp; Validation:</strong> Fail-closed API key + signed <code>HttpOnly</code> cookie; <code>extra=forbid</code> &amp; IP checks.</li>
       <li><strong>Telemetry Privacy:</strong> Scrubs passwords/JWTs pre-storage; honeypot logs password metadata only.</li>
       <li><strong>Sensor Guardrails:</strong> Loopback-default scanner allowlist, SSRF metadata blocking, non-root Docker.</li>
-      <li><strong>QA Verification:</strong> <code>112</code> Pytest + <code>6</code> Vitest pass; Ruff, Mypy (<code>94</code> files), Oxlint &amp; 90/10 palette clean.</li>
+      <li><strong>QA Verification:</strong> <code>123</code> Pytest + <code>9</code> Vitest pass; Ruff, Mypy (<code>96</code> files), Oxlint &amp; 90/10 palette clean.</li>
       <li><strong>Explicit Limits:</strong> Single-process rate-limiter/dedup state; software denylist enforcement (no auto host <code>iptables</code>).</li>
     </ul>
   </div>

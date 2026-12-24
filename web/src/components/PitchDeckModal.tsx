@@ -15,16 +15,16 @@ const SLIDES = [
     titleBn: "উন্নয়নশীল অর্থনীতির সাইবার নিরাপত্তা সংকট",
     icon: ShieldAlert,
     bulletPointsEn: [
-      "Bangladesh is digitizing rapidly ($100B+ annual digital transactions), yet 85% of SMEs, banks, and public offices lack dedicated SOC personnel.",
-      "Traditional enterprise SOC analysts cost $40,000–$100,000/year each and suffer extreme alert fatigue (1,000+ alerts daily; 45m MTTU).",
-      "Data Sovereignty Crisis: Foreign cloud SOCs require exporting sensitive national telemetry overseas, violating data privacy and sovereignty regulations."
+      "Many SMEs, clinics, and public offices across emerging economies run critical networks with 1–2 IT generalists rather than a 24/7 SOC.",
+      "Enterprise SOC platforms cost tens of thousands of dollars annually and generate heavy alert backlogs in cryptic technical logs.",
+      "Data Sovereignty Challenge: Foreign cloud SIEMs require exporting sensitive internal telemetry across borders."
     ],
     bulletPointsBn: [
-      "বাংলাদেশ দ্রুত ডিজিটালাইজড হচ্ছে, কিন্তু ৮৫% ক্ষুদ্র ও মাঝারি প্রতিষ্ঠান (SME), ব্যাংক এবং সরকারি অফিসের নিজস্ব সিকিউরিটি অপারেশন সেন্টার (SOC) নেই।",
-      "ঐতিহ্যগত এসওসি অ্যানালিস্ট অত্যন্ত ব্যয়বহুল এবং প্রতিদিন হাজার হাজার সতর্কবার্তা বিশ্লেষণে গড়ে ৪৫ মিনিট সময় অপচয় হয়।",
-      "তথ্য সার্বভৌমত্ব ঝুঁকি: বিদেশী ক্লাউড এসওসি জাতীয় গুরুত্বপূর্ণ ও সংবেদনশীল ডেটা দেশের বাইরে নিয়ে যায়, যা ডেটা সার্বভৌমত্ব লঙ্ঘন করে।"
+      "উন্নয়নশীল অর্থনীতির বহু প্রতিষ্ঠান, ক্লিনিক ও সরকারি অফিস আলাদা ২৪/৭ এসওসি দল ছাড়াই ১–২ জন আইটি কর্মী দিয়ে চলে।",
+      "ঐতিহ্যগত এন্টারপ্রাইজ এসওসি প্ল্যাটফর্ম অত্যন্ত ব্যয়বহুল এবং জটিল প্রযুক্তিগত লগ তৈরি করে।",
+      "তথ্য সার্বভৌমত্ব ঝুঁকি: বিদেশী ক্লাউড এসওসি অভ্যন্তরীণ সংবেদনশীল টেলিমেট্রি দেশের বাইরে পাঠিয়ে দেয়।"
     ],
-    highlight: "SMEs & Critical Infrastructure need an affordable, autonomous, on-premise SOC."
+    highlight: "SMEs & Critical Infrastructure need an affordable, self-hostable on-premise SOC."
   },
   {
     number: 2,
@@ -32,16 +32,16 @@ const SLIDES = [
     titleBn: "প্রহরী এআই — স্ব-হোস্টযোগ্য এআই এসওসি প্ল্যাটফর্ম",
     icon: Cpu,
     bulletPointsEn: [
-      "Not just a colored-light dashboard: Prohori is an active agentic AI SOC Analyst.",
-      "Four defensive sensors feed a single unified bus; the AI Analyst triages, correlates, and explains threats in English and Bengali (বাংলা).",
-      "Grounded in MITRE ATT&CK and NVD CVE knowledge bases: every verdict is cited with citation-grounded validation.",
-      "Runs in local sovereign mode with on-premises models (Ollama Llama 3.2): zero telemetry leaves the organization."
+      "Built for real triage workflows rather than passive dashboards: deterministic offline triage runs by default, with optional Ollama/cloud LLM upgrades.",
+      "Three defensive sensors feed a unified event bus; the AI Analyst triages, correlates, and explains threats in English and Bengali (বাংলা).",
+      "Grounded in curated MITRE ATT&CK, NVD CVE, and CWE knowledge records (31 docs) with post-generation citation validation.",
+      "In default Sovereign Mode, cloud LLM egress is blocked — local deterministic analysis and optional Ollama keep telemetry on-premises."
     ],
     bulletPointsBn: [
-      "সাধারণ ড্যাশবোর্ড নয়: প্রহরী একটি সক্রিয় এজেন্টভিত্তিক এআই এসওসি অ্যানালিস্ট।",
-      "৪টি ডিফেন্সিভ সেন্সর একটি বাস-এ ডেটা পাঠায়; এআই অ্যানালিস্ট স্বয়ংক্রিয়ভাবে ট্রায়াজ ও কোরিলেশন সম্পন্ন করে বাংলা ও ইংরেজিতে ব্যাখ্যা প্রদান করে।",
-      "MITRE ATT&CK এবং NVD CVE নলেজ বেসের সাথে গ্রাউন্ডেড: প্রতিটি সিদ্ধান্তের সাথে যাচাইকৃত উদ্ধৃতি সংযুক্ত।",
-      "লোকাল মডেল (Ollama Llama 3.2) দিয়ে নিজস্ব সার্ভারে চলে: কোনো ডেটা দেশের বাইরে যায় না।"
+      "সাধারণ ড্যাশবোর্ড নয়: ডিফল্ট অফলাইন ট্রায়াজ ইঞ্জিন এবং ঐচ্ছিক Ollama/ক্লাউড এলএলএম আপগ্রেড সহ পূর্ণাঙ্গ কর্মপ্রবাহ।",
+      "৩টি ডিফেন্সিভ সেন্সর একটি বাস-এ ডেটা পাঠায়; এআই অ্যানালিস্ট বাংলা ও ইংরেজিতে ট্রায়াজ, কোরিলেশন ও ব্যাখ্যা প্রদান করে।",
+      "MITRE ATT&CK, CVE এবং CWE নলেজ বেসের (৩১টি নথি) সাথে যাচাইকৃত উদ্ধৃতি সংযুক্ত থাকে।",
+      "ডিফল্ট সার্বভৌম মোডে ক্লাউড এলএলএম আউটবাউন্ড ব্লক থাকে — টেলিমেট্রি নিজস্ব সার্ভারেই থাকে।"
     ],
     highlight: "SOC-in-a-box for every enterprise and university in Bangladesh."
   },
@@ -54,15 +54,15 @@ const SLIDES = [
       "1. Benign attack traffic trips Deception Sensor (honeypot decoy surface).",
       "2. Live WebSocket pushes alert: 'BRUTE FORCE SUSPECTED'.",
       "3. Operator asks in native Bangla: 'কী ঘটেছে? কতটা বিপজ্জনক?'",
-      "4. AI Analyst streams response in natural Bengali citing MITRE [T1110.001] and [CWE-307].",
-      "5. Operator clicks 'Approve Defense' (HITL): Denylist enforced and appended to audit log."
+      "4. Analyst delivers cited response in natural Bengali referencing MITRE [T1110.001] and [CWE-307].",
+      "5. Operator clicks 'Approve Defense' (HITL): Denylist enforced and appended to SHA-256 audit log."
     ],
     bulletPointsBn: [
       "১. ডিকয় ট্র্যাপে আক্রমণ শনাক্ত: 'BRUTE FORCE SUSPECTED' এলার্ট সৃষ্টি।",
       "২. লাইভ ওয়েবসকেটে রিয়েল-টাইম ইভেন্ট ব্রডকাস্ট।",
       "৩. অপারেটরের মাতৃভাষায় প্রশ্ন: 'কী ঘটেছে? কতটা বিপজ্জনক?'",
-      "৪. এআই অ্যানালিস্টের বাংলা ভাষায় উদ্ধৃতিসহ উত্তর ([T1110.001], [CWE-307])।",
-      "৫. হিউম্যান-ইন-দ্য-লুপ অনুমোদন: তাত্ক্ষণিক ফায়ারওয়াল ব্লক ও অপরিবর্তনীয় অডিট লগ সংরক্ষণ।"
+      "৪. অ্যানালিস্টের বাংলা ভাষায় উদ্ধৃতিসহ উত্তর ([T1110.001], [CWE-307])।",
+      "৫. হিউম্যান-ইন-দ্য-লুপ অনুমোদন: ডিনাইলিস্ট কার্যকর ও হ্যাশ-চেইনড অডিট লগ সংরক্ষণ।"
     ],
     highlight: "Under 60 seconds from alert to bilingual explanation and human-approved defense."
   },
@@ -74,16 +74,16 @@ const SLIDES = [
     bulletPointsEn: [
       "Defensive Layer: Deception Honeypot (Port 8081), API Abuse Guard (Port 8082), Asset Discovery (Port 8083).",
       "Core Ingestion Bus: FastAPI + Curated 31-Doc Token KB + PostgreSQL / SQLite Storage.",
-      "Intelligence Core: Redaction engine -> Retrieval -> Autonomous Triage -> Kill-Chain Correlation -> Human-in-the-Loop Advisor.",
-      "Local-First Sovereignty: Hot-swappable between Ollama (Llama 3.2), Gemini API, and Deterministic Offline Engine."
+      "Intelligence Core: Redaction engine -> Retrieval -> Grounded Triage -> Kill-Chain Correlation -> Human-in-the-Loop Advisor.",
+      "Local-First Sovereignty: Hot-swappable between Deterministic Offline Engine, Ollama (Llama 3.2), Gemini API, and Groq."
     ],
     bulletPointsBn: [
       "ডিফেন্সিভ সেন্সর: ডিসেপশন হানিপট (পোর্ট ৮০৮১), রেট লিমিটার (পোর্ট ৮০৮২), এসেট স্ক্যানার (পোর্ট ৮০৮৩)।",
       "কোর বাস: FastAPI + ৩১-নথির নলেজ বেস + PostgreSQL / SQLite ডেটাবেস।",
-      "ইন্টেলিজেন্স ইঞ্জিন: রিডাকশন -> রিট্রিভাল -> স্বয়ংক্রিয় ট্রায়াজ -> কিল-চেইন কোরিলেশন -> রেসপন্স অ্যাডভাইজর।",
-      "সার্বভৌমত্ব: লোকাল Ollama (Llama 3.2), জেমিনি এবং অফলাইন ইঞ্জিনের মধ্যে হট-সোয়াপ।"
+      "ইন্টেলিজেন্স ইঞ্জিন: রিডাকশন -> রিট্রিভাল -> গ্রাউন্ডেড ট্রায়াজ -> কিল-চেইন কোরিলেশন -> রেসপন্স অ্যাডভাইজর।",
+      "সার্বভৌমত্ব: অফলাইন ইঞ্জিন, লোকাল Ollama (Llama 3.2), জেমিনি এবং গ্রক-এর মধ্যে হট-সোয়াপ।"
     ],
-    highlight: "Grounded RAG architecture with 100% data lineage from sensor to citation."
+    highlight: "Auditable data lineage from defensive sensor ingest to KB-validated citation."
   },
   {
     number: 5,
@@ -91,18 +91,18 @@ const SLIDES = [
     titleBn: "দায়িত্বশীল এআই, নিরাপত্তা ও ডেটা সার্বভৌমত্ব",
     icon: ShieldAlert,
     bulletPointsEn: [
-      "Citation-Grounded: AI reasoning strictly grounded in MITRE ATT&CK & CVE knowledge vectors.",
+      "Citation-Grounded: Verdicts are checked against 31 curated MITRE ATT&CK, CVE, and CWE knowledge records.",
       "Zero Offensive Execution: Honeypot is simulated; never executes commands; Scanner strictly limited to allowlisted targets.",
-      "Mandatory PII Scrubbing: Redacts credentials, tokens, and emails before model processing.",
-      "Human-in-the-Loop & Immutable Audit: Countermeasures require human approval; all actions logged to append-only database."
+      "Secret & PII Scrubbing: Redacts passwords, tokens, keys, emails, and cards before storage or model prompts.",
+      "Human-in-the-Loop & SHA-256 Audit: Countermeasures require human approval; decisions hash-chained in the audit log."
     ],
     bulletPointsBn: [
-      "উদ্ধৃতি-ভিত্তিক যুক্তি: এআই সিদ্ধান্ত MITRE ATT&CK এবং CVE নলেজ বেসের সাথে গ্রাউন্ডেড।",
-      "নিরাপদ ডিফেন্স: হানিপট সম্পূর্ণ বিচ্ছিন্ন ও নিয়ন্ত্রিত; স্ক্যানার অনুমোদিত ল্যাব সীমার বাইরে স্ক্যান করতে পারে না।",
-      "স্বয়ংক্রিয় পিআইআই স্ক্রাবিং: মডেল প্রসেসিংয়ের পূর্বে সব পাসওয়ার্ড ও টোকেন ফিল্টার করা হয়।",
-      "হিউম্যান-ইন-দ্য-লুপ ও অডিট লগ: কাউন্টারমেজার অনুমোদনে মানব নজরদারি বাধ্যতামূলক এবং প্রতিটি সিদ্ধান্ত অপরিবর্তনীয় অডিটে সংরক্ষিত।"
+      "উদ্ধৃতি-ভিত্তিক যুক্তি: সিদ্ধান্তগুলো ৩১টি যাচাইকৃত MITRE ATT&CK, CVE ও CWE নথির বিপরীতে যাচাই করা হয়।",
+      "নিরাপদ ডিফেন্স: হানিপট সম্পূর্ণ বিচ্ছিন্ন ও নিয়ন্ত্রিত; স্ক্যানার অনুমোদিত সীমার বাইরে স্ক্যান করতে পারে না।",
+      "স্বয়ংক্রিয় গোপনীয়তা স্ক্রাবিং: মডেল প্রসেসিংয়ের পূর্বে সব পাসওয়ার্ড, কী ও টোকেন ফিল্টার করা হয়।",
+      "হিউম্যান-ইন-দ্য-লুপ ও হ্যাশ-চেইন অডিট: কাউন্টারমেজার অনুমোদনে মানব নজরদারি বাধ্যতামূলক।"
     ],
-    highlight: "Meets NIST AI Risk Management Framework & Bangladesh Cyber Security standards."
+    highlight: "Safety-first HITL containment, fail-closed auth, and verifiable audit trail."
   },
   {
     number: 6,
@@ -110,16 +110,16 @@ const SLIDES = [
     titleBn: "প্রতিযোগিতামূলক সুবিধা",
     icon: TrendingUp,
     bulletPointsEn: [
-      "Enterprise SOC (Splunk / CrowdStrike): $150K+/yr, complex setup, foreign cloud egress, English-only.",
+      "Enterprise SOC tools: high annual licensing, complex setup, frequent external cloud dependency, English-only workflows.",
       "Generic GenAI Wrappers: High hallucination, no defensive telemetry bus, leaks prompts to 3rd-party clouds.",
-      "PROHORI AI: $0 software license, runs on a $500 local mini-PC or existing servers, native Bengali (বাংলা), fully auditable."
+      "PROHORI AI: $0 software license, runs on commodity servers or existing PCs, native Bengali (বাংলা), SHA-256 auditable."
     ],
     bulletPointsBn: [
-      "ঐতিহ্যগত এসওসি: বছরে কোটি টাকার বেশি খরচ, বিদেশি সার্ভার নির্ভরতা, শুধুমাত্র ইংরেজি নির্ভর।",
+      "ঐতিহ্যগত এসওসি: উচ্চ বার্ষিক খরচ, জটিল সেটআপ, বিদেশি ক্লাউড নির্ভরতা, শুধুমাত্র ইংরেজি নির্ভর।",
       "সাধারণ জেন-এআই র‍্যাপার: হ্যালুসিনেশন বেশি, কোনো সেন্সর বাস নেই, ক্লাউডে ডেটা লিক হওয়ার ঝুঁকি।",
-      "প্রহরী এআই: কোনো লাইসেন্স ফি নেই, সাধারণ সার্ভারেই চলে, মাতৃভাষা বাংলায় কার্যকর, ১০০% অডিটেবল।"
+      "প্রহরী এআই: কোনো লাইসেন্স ফি নেই, সাধারণ সার্ভারেই চলে, মাতৃভাষা বাংলায় কার্যকর ও অডিটেবল।"
     ],
-    highlight: "10x cheaper, 100% sovereign, and native Bangla support."
+    highlight: "Zero license cost, default on-prem sovereignty, and native Bangla support."
   },
   {
     number: 7,

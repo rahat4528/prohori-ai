@@ -54,8 +54,15 @@ class AnalystAssistant:
         details = redact_data(target_event.get("details", {}))
         query_terms = f"{clean_question} {event_type} {json.dumps(details)}"
 
-        # Retrieve matching knowledge items and ground every citation against KB
-        retrieved_docs = kb_retriever.retrieve(query_terms, top_k=3)
+        # Retrieve against operator question first so unrelated event context cannot hijack direct MITRE/CVE queries
+        question_docs = kb_retriever.retrieve(clean_question, top_k=3)
+        event_docs = kb_retriever.retrieve(query_terms, top_k=3)
+        if question_docs:
+            retrieved_docs = question_docs
+        elif "brute" in query_terms.lower() or "flood" in query_terms.lower() or "recon" in query_terms.lower() or "jndi" in query_terms.lower():
+            retrieved_docs = event_docs
+        else:
+            retrieved_docs = []
         citations = [doc["id"] for doc in retrieved_docs]
 
         # Ensure event's known MITRE citation is included only if present in curated KB
@@ -84,9 +91,9 @@ class AnalystAssistant:
                 event_context=target_event,
                 recent_events=clean_recent,
                 target_lang=target_lang,
-                retrieved_docs=retrieved_docs
+                retrieved_docs=question_docs,
             )
-            grounded_citations = kb_retriever.filter_grounded_citations(citations + cited_ids)
+            grounded_citations = kb_retriever.filter_grounded_citations(cited_ids)
             return {
                 "question": clean_question,
                 "answer": answer_text,

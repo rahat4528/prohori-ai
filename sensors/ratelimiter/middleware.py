@@ -13,6 +13,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from weakref import WeakKeyDictionary
 
 import httpx
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -28,6 +29,16 @@ logger = logging.getLogger("prohori.ratelimiter")
 _DEFAULT_SPOOL_PATH = Path(
     os.getenv("RATELIMITER_QUEUE_FILE", str(Path(tempfile.gettempdir()) / "prohori_ratelimiter_spool.json"))
 )
+_SPOOL_LOCKS: WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = WeakKeyDictionary()
+
+
+def _get_spool_lock() -> asyncio.Lock:
+    loop = asyncio.get_running_loop()
+    lock = _SPOOL_LOCKS.get(loop)
+    if lock is None:
+        lock = asyncio.Lock()
+        _SPOOL_LOCKS[loop] = lock
+    return lock
 
 
 def load_ratelimiter_spool(spool_path: Path | None = None) -> deque[dict[str, Any]]:
@@ -64,52 +75,53 @@ async def flush_ratelimiter_spool(
     spool_path: Path | None = None,
     extra_payload: dict[str, Any] | None = None,
 ) -> int:
-    """Drain spooled blocked_request payloads (plus optional new payload) to Event API."""
-    path = spool_path or _DEFAULT_SPOOL_PATH
-    queue = load_ratelimiter_spool(path)
-    pending: list[dict[str, Any]] = list(queue)
-    queue.clear()
-    if extra_payload is not None:
-        pending.append(extra_payload)
-    if not pending:
-        return 0
+    """Drain spooled blocked_request payloads (plus optional new payload) to Event API safely under lock."""
+    async with _get_spool_lock():
+        path = spool_path or _DEFAULT_SPOOL_PATH
+        queue = load_ratelimiter_spool(path)
+        pending: list[dict[str, Any]] = list(queue)
+        queue.clear()
+        if extra_payload is not None:
+            pending.append(extra_payload)
+        if not pending:
+            return 0
 
-    headers = {"Content-Type": "application/json"}
-    api_key = (os.getenv("PROHORI_API_KEY") or "").strip()
-    if api_key:
-        headers["X-API-Key"] = api_key
+        headers = {"Content-Type": "application/json"}
+        api_key = (os.getenv("PROHORI_API_KEY") or "").strip()
+        if api_key:
+            headers["X-API-Key"] = api_key
 
-    delivered_count = 0
-    remaining: deque[dict[str, Any]] = deque(maxlen=200)
-    async with httpx.AsyncClient(timeout=2.0, trust_env=False) as client:
-        for idx, payload in enumerate(pending):
-            try:
-                resp = await client.post(
-                    f"{event_api_url.rstrip('/')}/events",
-                    json=payload,
-                    headers=headers,
-                )
-                if resp.status_code in (200, 201):
-                    emit_status["last_emit_status"] = "ok"
+        delivered_count = 0
+        remaining: deque[dict[str, Any]] = deque(maxlen=200)
+        async with httpx.AsyncClient(timeout=2.0, trust_env=False) as client:
+            for idx, payload in enumerate(pending):
+                try:
+                    resp = await client.post(
+                        f"{event_api_url.rstrip('/')}/events",
+                        json=payload,
+                        headers=headers,
+                    )
+                    if resp.status_code in (200, 201):
+                        emit_status["last_emit_status"] = "ok"
+                        emit_status["last_emit_at"] = datetime.now(UTC).isoformat()
+                        emit_status["last_emit_error"] = None
+                        delivered_count += 1
+                        continue
+                    emit_status["last_emit_status"] = "error"
                     emit_status["last_emit_at"] = datetime.now(UTC).isoformat()
-                    emit_status["last_emit_error"] = None
-                    delivered_count += 1
-                    continue
-                emit_status["last_emit_status"] = "error"
-                emit_status["last_emit_at"] = datetime.now(UTC).isoformat()
-                emit_status["last_emit_error"] = f"HTTP {resp.status_code}"
-                logger.error(f"Ratelimiter event emit returned HTTP {resp.status_code}; spooling.")
-            except Exception as e:
-                emit_status["last_emit_status"] = "error"
-                emit_status["last_emit_at"] = datetime.now(UTC).isoformat()
-                emit_status["last_emit_error"] = str(e)
-                logger.error(f"Could not forward ratelimiter event to {event_api_url}: {e}; spooling.")
-            for rem in pending[idx:]:
-                remaining.append(rem)
-            break
+                    emit_status["last_emit_error"] = f"HTTP {resp.status_code}"
+                    logger.error(f"Ratelimiter event emit returned HTTP {resp.status_code}; spooling.")
+                except Exception as e:
+                    emit_status["last_emit_status"] = "error"
+                    emit_status["last_emit_at"] = datetime.now(UTC).isoformat()
+                    emit_status["last_emit_error"] = str(e)
+                    logger.error(f"Could not forward ratelimiter event to {event_api_url}: {e}; spooling.")
+                for rem in pending[idx:]:
+                    remaining.append(rem)
+                break
 
-    save_ratelimiter_spool(remaining, path)
-    return delivered_count
+        save_ratelimiter_spool(remaining, path)
+        return delivered_count
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
@@ -186,10 +198,9 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next) -> Response:
         path = request.url.path
-        normalized_path = path.rstrip("/") or "/"
 
-        # Exact-path exemption matching (prevents '/healthz-anything' prefix bypass)
-        if normalized_path in self.exempt_paths_set:
+        # Strict exact-path exemption matching (prevents '/healthz/' or '/healthz-anything' bypass)
+        if path in self.exempt_paths_set:
             return await call_next(request)
 
         # Authenticated operator exemption (never locks out verified operator sessions)

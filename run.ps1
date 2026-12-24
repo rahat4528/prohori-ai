@@ -388,28 +388,28 @@ $services = @(
         port = 8000
         url = "http://127.0.0.1:8000/healthz"
         log = (Join-Path $logDir "api.log")
-        cmd = "Set-Location -LiteralPath '$($scriptDir.Replace("'","''"))'; $sharedEnvPrefix; & '$($venvPython.Replace("'","''"))' -m uvicorn app.main:app --host $bindHost --port 8000 $reloadFlag 2>&1 | Tee-Object -FilePath '$(Join-Path $logDir "api.log")'"
+        cmd = "Set-Location -LiteralPath '$($scriptDir.Replace("'","''"))'; $sharedEnvPrefix; & '$($venvPython.Replace("'","''"))' -m uvicorn app.main:app --host $bindHost --port 8000 --no-proxy-headers $reloadFlag 2>&1 | Tee-Object -FilePath '$(Join-Path $logDir "api.log")'"
     },
     @{
         name = "Deception Honeypot"
         port = 8081
         url = "http://127.0.0.1:8081/healthz"
         log = (Join-Path $logDir "deception.log")
-        cmd = "Set-Location -LiteralPath '$($scriptDir.Replace("'","''"))'; $sharedEnvPrefix; `$env:EVENT_API_URL = 'http://127.0.0.1:8000'; & '$($venvPython.Replace("'","''"))' -m uvicorn sensors.deception.main:app --host $bindHost --port 8081 $reloadFlag 2>&1 | Tee-Object -FilePath '$(Join-Path $logDir "deception.log")'"
+        cmd = "Set-Location -LiteralPath '$($scriptDir.Replace("'","''"))'; $sharedEnvPrefix; `$env:EVENT_API_URL = 'http://127.0.0.1:8000'; & '$($venvPython.Replace("'","''"))' -m uvicorn sensors.deception.main:app --host $bindHost --port 8081 --no-proxy-headers $reloadFlag 2>&1 | Tee-Object -FilePath '$(Join-Path $logDir "deception.log")'"
     },
     @{
         name = "API Abuse Guard"
         port = 8082
         url = "http://127.0.0.1:8082/healthz"
         log = (Join-Path $logDir "ratelimiter.log")
-        cmd = "Set-Location -LiteralPath '$($scriptDir.Replace("'","''"))'; $sharedEnvPrefix; `$env:UPSTREAM_URL = 'http://127.0.0.1:8000'; `$env:EVENT_API_URL = 'http://127.0.0.1:8000'; & '$($venvPython.Replace("'","''"))' -m uvicorn sensors.ratelimiter.main:app --host $bindHost --port 8082 $reloadFlag 2>&1 | Tee-Object -FilePath '$(Join-Path $logDir "ratelimiter.log")'"
+        cmd = "Set-Location -LiteralPath '$($scriptDir.Replace("'","''"))'; $sharedEnvPrefix; `$env:UPSTREAM_URL = 'http://127.0.0.1:8000'; `$env:EVENT_API_URL = 'http://127.0.0.1:8000'; & '$($venvPython.Replace("'","''"))' -m uvicorn sensors.ratelimiter.main:app --host $bindHost --port 8082 --no-proxy-headers $reloadFlag 2>&1 | Tee-Object -FilePath '$(Join-Path $logDir "ratelimiter.log")'"
     },
     @{
         name = "Discovery Sensor"
         port = 8083
         url = "http://127.0.0.1:8083/healthz"
         log = (Join-Path $logDir "discovery.log")
-        cmd = "Set-Location -LiteralPath '$($scriptDir.Replace("'","''"))'; $sharedEnvPrefix; `$env:EVENT_API_URL = 'http://127.0.0.1:8000'; & '$($venvPython.Replace("'","''"))' -m uvicorn sensors.discovery.main:app --host $bindHost --port 8083 $reloadFlag 2>&1 | Tee-Object -FilePath '$(Join-Path $logDir "discovery.log")'"
+        cmd = "Set-Location -LiteralPath '$($scriptDir.Replace("'","''"))'; $sharedEnvPrefix; `$env:EVENT_API_URL = 'http://127.0.0.1:8000'; & '$($venvPython.Replace("'","''"))' -m uvicorn sensors.discovery.main:app --host $bindHost --port 8083 --no-proxy-headers $reloadFlag 2>&1 | Tee-Object -FilePath '$(Join-Path $logDir "discovery.log")'"
     },
     @{
         name = "Web Console"

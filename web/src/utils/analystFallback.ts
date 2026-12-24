@@ -29,12 +29,17 @@ export function generateClientSideAnalystAnswer(
   const isBn = language === "bn" || /[\u0980-\u09FF]/.test(question);
 
   const details = event.details || {};
-  const sourceIp =
+  const rawCandidate =
     details.source_ip ||
     details.attacker_ip ||
     details.client_ip ||
     details.target_host ||
-    "unknown";
+    "";
+  const cleanIp = String(rawCandidate).trim();
+  const isSafeIpv4 = /^(?:\d{1,3}\.){3}\d{1,3}$/.test(cleanIp) && cleanIp.split(".").every((o) => Number(o) <= 255);
+  const isSafeIpv6 = /^[0-9a-fA-F:]{2,39}$/.test(cleanIp) && cleanIp.includes(":") && !/[;\s$`|&<>]/.test(cleanIp);
+  const validFirewallIp = isSafeIpv4 || isSafeIpv6 ? cleanIp : "";
+  const sourceIp = validFirewallIp || "unknown";
   const username = details.username_tried || details.username || "unknown";
   const attempts = details.attempts_in_window ?? "unknown";
   const surface = details.simulated_surface || details.path || "unspecified endpoint";
@@ -62,24 +67,36 @@ export function generateClientSideAnalystAnswer(
     "ফায়ারওয়াল", "ফায়ারওয়াল", "ব্লক", "আটকানো", "কমান্ড", "নিয়ম", "রুল"
   ];
   if (firewallKeywords.some((kw) => qLower.includes(kw))) {
+    if (!validFirewallIp) {
+      return {
+        answer: isBn
+          ? `**প্রহরী অফলাইন প্রিভিউ:**\n\nকোনো বৈধ আইপি ঠিকানা (\`IPv4\` / \`IPv6\`) পাওয়া না যাওয়ায় ফায়ারওয়াল কমান্ড তৈরি করা হয়নি।\n\n**উদ্ধৃতি (Citation):** [${techniqueId}] [${cweId}]`
+          : `**Prohori Offline Preview:**\n\nNo valid \`IPv4\` or \`IPv6\` address was found in this alert, so runnable firewall rules were withheld.\n\n**Knowledge Citation:** [${techniqueId}] [${cweId}]`,
+        citations: [techniqueId, cweId]
+      };
+    }
+    const iptBin = isSafeIpv6 ? "ip6tables" : "iptables";
+    const ciscoRule = isSafeIpv6
+      ? `ipv6 access-list 100 deny ipv6 host ${validFirewallIp} any`
+      : `access-list 100 deny ip host ${validFirewallIp} any`;
     if (isBn) {
       return {
         answer: `**প্রহরী এআই বিশ্লেষণ (ফায়ারওয়াল কনটেইনমেন্ট):**
 
-আক্রমণকারী আইপি \`${sourceIp}\` কে পেরিমিটার ডিফেন্সে ব্লক করতে নিচের কমান্ডগুলো কার্যকর করুন:
+আক্রমণকারী আইপি \`${validFirewallIp}\` কে পেরিমিটার ডিফেন্সে ব্লক করতে নিচের কমান্ডগুলো কার্যকর করুন:
 
 \`\`\`bash
-# Linux iptables:
-sudo iptables -A INPUT -s ${sourceIp} -j DROP
+# Linux ${iptBin}:
+sudo ${iptBin} -A INPUT -s ${validFirewallIp} -j DROP
 
 # Linux UFW:
-sudo ufw deny from ${sourceIp}
+sudo ufw deny from ${validFirewallIp}
 
 # Cisco Edge ACL:
-access-list 100 deny ip host ${sourceIp} any
+${ciscoRule}
 \`\`\`
 
-**প্রহরী অটোমেশন সুবিধা:** কনসোলের **"Approve Defense Countermeasure"** বোতামে ক্লিক করলে লোকাল রেট-লিমিটারে \`${sourceIp}\` স্বয়ংক্রিয়ভাবে ব্লক তালিকায় যুক্ত হয় এবং অপরিবর্তনীয় অডিট লগে এন্ট্রি সংরক্ষিত থাকে।
+**প্রহরী অটোমেশন সুবিধা:** কনসোলের **"Approve Defense Countermeasure"** বোতামে ক্লিক করলে লোকাল রেট-লিমিটারে \`${validFirewallIp}\` স্বয়ংক্রিয়ভাবে ব্লক তালিকায় যুক্ত হয় এবং অডিট লগে এন্ট্রি সংরক্ষিত থাকে।
 
 **উদ্ধৃতি (Citation):** [${techniqueId}] [${cweId}]`,
         citations: [techniqueId, cweId]
@@ -88,20 +105,20 @@ access-list 100 deny ip host ${sourceIp} any
     return {
       answer: `**Prohori Analyst Verdict (Firewall Containment):**
 
-To contain attacker IP \`${sourceIp}\` at the network perimeter, deploy the following firewall rules:
+To contain attacker IP \`${validFirewallIp}\` at the network perimeter, deploy the following firewall rules:
 
 \`\`\`bash
-# Linux iptables:
-sudo iptables -A INPUT -s ${sourceIp} -j DROP
+# Linux ${iptBin}:
+sudo ${iptBin} -A INPUT -s ${validFirewallIp} -j DROP
 
 # Linux UFW:
-sudo ufw deny from ${sourceIp}
+sudo ufw deny from ${validFirewallIp}
 
 # Cisco Edge ACL:
-access-list 100 deny ip host ${sourceIp} any
+${ciscoRule}
 \`\`\`
 
-**Prohori Automated Enforcement:** Clicking **"Approve Defense Countermeasure"** in this console immediately adds \`${sourceIp}\` to the active rate-limiter blocklist with append-only audit trail.
+**Prohori Automated Enforcement:** Clicking **"Approve Defense Countermeasure"** in this console adds \`${validFirewallIp}\` to the active rate-limiter blocklist (not host OS iptables) with a hash-chained audit entry.
 
 **Knowledge Citation:** [${techniqueId}] [${cweId}]`,
       citations: [techniqueId, cweId]

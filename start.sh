@@ -201,13 +201,13 @@ if env_path.exists():
 PY
 )"
 
-"$VENV_PY" -m uvicorn app.main:app --host "$BIND_HOST" --port 8000 > /tmp/prohori_api.log 2>&1 &
+"$VENV_PY" -m uvicorn app.main:app --host "$BIND_HOST" --port 8000 --no-proxy-headers > /tmp/prohori_api.log 2>&1 &
 echo $! >> "$PID_FILE"
-EVENT_API_URL="http://127.0.0.1:8000" "$VENV_PY" -m uvicorn sensors.deception.main:app --host "$BIND_HOST" --port 8081 > /tmp/prohori_deception.log 2>&1 &
+EVENT_API_URL="http://127.0.0.1:8000" "$VENV_PY" -m uvicorn sensors.deception.main:app --host "$BIND_HOST" --port 8081 --no-proxy-headers > /tmp/prohori_deception.log 2>&1 &
 echo $! >> "$PID_FILE"
-UPSTREAM_URL="http://127.0.0.1:8000" EVENT_API_URL="http://127.0.0.1:8000" "$VENV_PY" -m uvicorn sensors.ratelimiter.main:app --host "$BIND_HOST" --port 8082 > /tmp/prohori_ratelimiter.log 2>&1 &
+UPSTREAM_URL="http://127.0.0.1:8000" EVENT_API_URL="http://127.0.0.1:8000" "$VENV_PY" -m uvicorn sensors.ratelimiter.main:app --host "$BIND_HOST" --port 8082 --no-proxy-headers > /tmp/prohori_ratelimiter.log 2>&1 &
 echo $! >> "$PID_FILE"
-EVENT_API_URL="http://127.0.0.1:8000" "$VENV_PY" -m uvicorn sensors.discovery.main:app --host "$BIND_HOST" --port 8083 > /tmp/prohori_discovery.log 2>&1 &
+EVENT_API_URL="http://127.0.0.1:8000" "$VENV_PY" -m uvicorn sensors.discovery.main:app --host "$BIND_HOST" --port 8083 --no-proxy-headers > /tmp/prohori_discovery.log 2>&1 &
 echo $! >> "$PID_FILE"
 VITE_HOST="$BIND_HOST" bash -c 'cd "$1" && exec ./node_modules/.bin/vite' _ "$ROOT_DIR/web" > /tmp/prohori_web.log 2>&1 &
 echo $! >> "$PID_FILE"

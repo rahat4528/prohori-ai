@@ -20,12 +20,19 @@ API_KEY_REGEX = re.compile(
 GENERIC_SECRET_REGEX = re.compile(
     r"\b(?:ghp_[a-zA-Z0-9]{36}|github_pat_[a-zA-Z0-9_]{20,}|AKIA[0-9A-Z]{16}|sk-ant-[a-zA-Z0-9_-]{20,}|sk-[a-zA-Z0-9]{20,}|gsk_[a-zA-Z0-9]{20,}|AIza[0-9A-Za-z\-_]{35})\b"
 )
+PEM_PRIVATE_KEY_REGEX = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----",
+    re.IGNORECASE,
+)
+CARD_REGEX = re.compile(r"\b(?:\d{4}[-\s]){3}\d{4}\b")
+PHONE_REGEX = re.compile(r"(?<!\w)\+\d{1,3}[-\s]?\d{8,12}\b")
+COOKIE_KV_REGEX = re.compile(r"(?:cookie|session|otp)\s*[:=]\s*['\"]?([A-Za-z0-9_\-\.=]{4,})['\"]?", re.IGNORECASE)
 
 # Sensitive dictionary keys to immediately redact values of
 SENSITIVE_KEYS = {
     "password", "passwd", "pwd", "password_tried", "secret", "api_key",
-    "token", "access_token", "refresh_token", "private_key", "authorization",
-    "client_secret", "api_secret"
+    "token", "access_token", "refresh_token", "private_key", "privkey",
+    "authorization", "client_secret", "api_secret", "cookie", "otp"
 }
 
 
@@ -34,14 +41,20 @@ def redact_string(text: str) -> str:
     if not isinstance(text, str):
         return text
 
+    # Redact PEM private keys
+    text = PEM_PRIVATE_KEY_REGEX.sub("[REDACTED_PRIVATE_KEY]", text)
     # Redact JWTs
     text = JWT_REGEX.sub("[REDACTED_JWT_TOKEN]", text)
     # Redact Bearer tokens
     text = BEARER_REGEX.sub("Bearer [REDACTED_TOKEN]", text)
     # Redact explicit key=value / secret=value assignments
     text = API_KEY_REGEX.sub(lambda m: m.group(0).replace(m.group(1), "[REDACTED_CREDENTIAL]"), text)
+    text = COOKIE_KV_REGEX.sub(lambda m: m.group(0).replace(m.group(1), "[REDACTED_CREDENTIAL]"), text)
     # Redact provider/platform API keys (GitHub, AWS, OpenAI, Anthropic, Groq, Gemini)
     text = GENERIC_SECRET_REGEX.sub("[REDACTED_API_SECRET]", text)
+    # Redact formatted payment cards and international phone numbers
+    text = CARD_REGEX.sub("[REDACTED_CARD]", text)
+    text = PHONE_REGEX.sub("[REDACTED_PHONE]", text)
     # Redact emails
     text = EMAIL_REGEX.sub("[REDACTED_EMAIL]", text)
     return text

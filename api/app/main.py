@@ -510,7 +510,7 @@ if HAS_RATE_LIMITER:
         limiter=default_limiter,
         event_api_url="http://127.0.0.1:8000",
         event_callback=on_rate_limit_block,
-        exempt_paths=["/", "/healthz", "/docs", "/openapi.json", "/stream", "/auth/session", "/auth/logout"],
+        exempt_paths=["/", "/healthz", "/docs", "/openapi.json", "/stream", "/auth/session", "/auth/login", "/auth/logout"],
         exempt_predicate=is_authenticated_request,
     )
 
@@ -675,7 +675,9 @@ async def ingest_event(
                 return safe_event_from_record(existing_idem)
 
     scrubbed_details["fingerprint"] = fingerprint
-    scrubbed_details.setdefault("occurrence_count", 1)
+    scrubbed_details["occurrence_count"] = 1
+    scrubbed_details.pop("deduplicated", None)
+    scrubbed_details.pop("last_seen", None)
     event_in.details = scrubbed_details
 
     # Alert-storm deduplication & persistence serialized per fingerprint shard (prevents concurrent race dupes)

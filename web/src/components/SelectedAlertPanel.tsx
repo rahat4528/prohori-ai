@@ -46,6 +46,7 @@ interface SelectedAlertPanelProps {
   event: SecurityEvent | null;
   globalLanguage: "en" | "bn";
   apiBase: string;
+  isBackendOffline?: boolean;
   onApproveDefense: (actionId: string, target: string, actionType: string) => Promise<AuditConfirmation | void>;
   onRetriage: (eventId: string) => Promise<void>;
   approvedMap: Record<string, AuditConfirmation>;
@@ -55,6 +56,7 @@ export const SelectedAlertPanel: React.FC<SelectedAlertPanelProps> = ({
   event,
   globalLanguage,
   apiBase,
+  isBackendOffline = false,
   onApproveDefense,
   onRetriage,
   approvedMap
@@ -77,6 +79,7 @@ export const SelectedAlertPanel: React.FC<SelectedAlertPanelProps> = ({
 
   // Firewall copy state
   const [copiedPlatform, setCopiedPlatform] = useState<string | null>(null);
+  const [copyWarning, setCopyWarning] = useState<string | null>(null);
 
   // Citation expansion state
   const [expandedCitationId, setExpandedCitationId] = useState<string | null>(null);
@@ -183,10 +186,17 @@ export const SelectedAlertPanel: React.FC<SelectedAlertPanelProps> = ({
   const handleCopyCommand = async (cmd: FirewallCommand) => {
     try {
       await navigator.clipboard.writeText(cmd.command);
+      setCopyWarning(null);
       setCopiedPlatform(cmd.platform);
       setTimeout(() => setCopiedPlatform(null), 2000);
     } catch (err) {
       console.warn("Clipboard access failed:", err);
+      setCopyWarning(
+        isBn
+          ? "ব্রাউজার ক্লিপবোর্ড ব্লক করেছে — নিচের কমান্ডটি ম্যানুয়ালি সিলেক্ট করে কপি করুন।"
+          : "Clipboard access blocked — select and copy the command manually."
+      );
+      setTimeout(() => setCopyWarning(null), 4000);
     }
   };
 
@@ -257,7 +267,15 @@ export const SelectedAlertPanel: React.FC<SelectedAlertPanelProps> = ({
       });
 
       if (!response.ok) {
-        throw new Error(`Analyst API returned HTTP ${response.status}`);
+        const msg =
+          response.status === 401
+            ? isBn
+              ? "অনুগ্রহ করে প্রথমে Operator Sign-In সম্পন্ন করুন (HTTP 401)।"
+              : "Please complete Operator Sign-In first (HTTP 401)."
+            : `Analyst API returned HTTP ${response.status}`;
+        const httpErr = new Error(msg) as Error & { httpStatus?: number };
+        httpErr.httpStatus = response.status;
+        throw httpErr;
       }
 
       const data = await response.json();
@@ -265,15 +283,24 @@ export const SelectedAlertPanel: React.FC<SelectedAlertPanelProps> = ({
       setAskProvider(data.provider || "deterministic-offline-rag");
       setAskCitations(data.citations || []);
     } catch (err: any) {
-      // Sovereign client fallback when offline or static deployment
-      try {
-        const fallback = generateClientSideAnalystAnswer(text, event, globalLanguage);
-        setAskAnswer(fallback.answer);
-        setAskProvider("client-side-offline-rag (sovereign)");
-        setAskCitations(fallback.citations);
-      } catch {
-        setAskError(err.message || (isBn ? "এআই বিশ্লেষকের সাথে সংযোগ ব্যর্থ হয়েছে।" : "Failed to reach AI Analyst backend."));
+      const httpStatus = err?.httpStatus;
+      // Only fall back to local rules when backend is genuinely unreachable or in offline preview;
+      // surface server/auth errors (401/429/500) honestly instead of masking them.
+      if (isBackendOffline || httpStatus == null) {
+        try {
+          const fallback = generateClientSideAnalystAnswer(text, event, globalLanguage);
+          setAskAnswer(fallback.answer);
+          setAskProvider("client-side-offline-rag (sovereign)");
+          setAskCitations(fallback.citations);
+          return;
+        } catch {
+          // Fall through to error notice
+        }
       }
+      setAskError(
+        err?.message ||
+          (isBn ? "এআই বিশ্লেষকের সাথে সংযোগ ব্যর্থ হয়েছে।" : "Failed to reach AI Analyst backend.")
+      );
     } finally {
       setIsStreaming(false);
     }
@@ -713,7 +740,7 @@ export const SelectedAlertPanel: React.FC<SelectedAlertPanelProps> = ({
               {isBn ? "টার্গেট করা সিস্টেম / পথ" : "Targeted URL / System"}
             </div>
             <div className="font-mono font-tabular" style={{ fontSize: "13px", fontWeight: 700, color: "var(--navy)", marginTop: "2px" }}>
-              {event.details?.simulated_surface || event.details?.path || event.details?.endpoint || "/api/v1/auth/login"}
+              {event.details?.simulated_surface || event.details?.path || event.details?.endpoint || (isBn ? "নির্দিষ্ট নয়" : "Not specified")}
             </div>
             <div style={{ fontSize: "11.5px", color: "var(--navy-alpha-60)", marginTop: "2px" }}>
               {isBn ? "যে সার্ভিসটিতে আঘাত হানা হয়েছে" : "Application service targeted"}
@@ -726,7 +753,11 @@ export const SelectedAlertPanel: React.FC<SelectedAlertPanelProps> = ({
               {isBn ? "অনুরোধের সংখ্যা" : "Number of Requests"}
             </div>
             <div className="font-mono font-tabular" style={{ fontSize: "14px", fontWeight: 800, color: "var(--navy)", marginTop: "2px" }}>
-              {event.details?.attempts_in_window || event.details?.attempts || event.details?.count || 1} {isBn ? "টি প্রচেষ্টা" : "requests recorded"}
+              {(event.details?.attempts_in_window ?? event.details?.attempts ?? event.details?.count) != null
+                ? `${event.details?.attempts_in_window ?? event.details?.attempts ?? event.details?.count} ${isBn ? "টি প্রচেষ্টা" : "requests recorded"}`
+                : isBn
+                  ? "উল্লেখ নেই"
+                  : "Not reported"}
             </div>
             <div style={{ fontSize: "11.5px", color: "var(--navy-alpha-60)", marginTop: "2px" }}>
               {isBn ? "সময়সীমার মধ্যে প্রাপ্ত সংযোগ" : "Observed in monitor window"}
@@ -781,6 +812,22 @@ export const SelectedAlertPanel: React.FC<SelectedAlertPanelProps> = ({
         </div>
 
         {/* 3 Dedicated Firewall Cards: Linux iptables, Linux UFW, Cisco Edge ACL with Before-Command Explanation */}
+        {copyWarning && (
+          <div
+            role="alert"
+            style={{
+              padding: "8px 12px",
+              borderRadius: "6px",
+              background: "var(--coral-alpha-15)",
+              border: "1px solid var(--coral)",
+              color: "var(--navy)",
+              fontSize: "12.5px",
+              fontWeight: 700
+            }}
+          >
+            {copyWarning}
+          </div>
+        )}
         <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
           {parsed.firewallCommands.map((cmd) => {
             const isCopied = copiedPlatform === cmd.platform;

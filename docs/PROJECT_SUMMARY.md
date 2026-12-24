@@ -146,7 +146,7 @@ The repository has been updated through clean, conventional commits. All changes
 
 ### Prerequisites
 - Python 3.11+ (Python 3.13 recommended)
-- Node.js 18+ and npm
+- Node.js 22 LTS (`^20.19 || >=22.12` required) and npm
 - Ollama (optional, for local neural LLM execution; offline deterministic engine runs with zero external tools)
 
 ### Step-by-Step Local Setup

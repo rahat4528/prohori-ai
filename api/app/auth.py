@@ -34,10 +34,28 @@ def is_demo_mode() -> bool:
     return os.getenv("DEMO_MODE", "false").strip().lower() in ("1", "true", "yes")
 
 
+def is_placeholder_or_weak_key(value: str | None) -> bool:
+    """Reject known .env.example placeholders or trivially weak API keys."""
+    if value is None:
+        return True
+    cleaned = value.strip().strip('"').strip("'")
+    if len(cleaned) < 8:
+        return True
+    upper = cleaned.upper()
+    if upper.startswith("CHANGE_ME") or (cleaned.startswith("<") and cleaned.endswith(">")):
+        return True
+    return cleaned.lower() in {"changeme", "secret", "password", "admin", "prohori"}
+
+
 def get_configured_api_key() -> str | None:
-    """Retrieve PROHORI_API_KEY from environment."""
+    """Retrieve validated PROHORI_API_KEY from environment (returns None if placeholder/weak)."""
     key = os.getenv("PROHORI_API_KEY")
-    return key.strip() if key and key.strip() else None
+    if not key or not key.strip():
+        return None
+    cleaned = key.strip()
+    if is_placeholder_or_weak_key(cleaned):
+        return None
+    return cleaned
 
 
 def ensure_auth_configured(component: str = "Event API") -> None:

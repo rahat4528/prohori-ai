@@ -67,7 +67,9 @@ describe("Prohori AI Console Smoke Tests", () => {
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getByText(/SIGN-IN REQUIRED/i)).toBeInTheDocument();
+      expect(
+        screen.getByText(/SIGN-IN REQUIRED — Operator authentication is active/i)
+      ).toBeInTheDocument();
       expect(screen.getByRole("heading", { name: /Operator Sign-In/i })).toBeInTheDocument();
     });
   });
@@ -380,5 +382,82 @@ describe("Prohori AI Console Smoke Tests", () => {
     await waitFor(() => {
       expect(document.body.style.overflow).toBe("");
     });
+  });
+
+  it("asks window.confirm before resetting demo and skips /demo/reset when cancelled", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Offline preview"));
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+
+    render(<App />);
+
+    const moreBtn = await screen.findByRole("button", { name: /More options and tools/i });
+    fireEvent.click(moreBtn);
+    const resetBtn = await screen.findByRole("menuitem", { name: /Reset Demo/i });
+    fireEvent.click(resetBtn);
+
+    expect(confirmSpy).toHaveBeenCalledTimes(1);
+    const resetCalls = fetchMock.mock.calls.filter(([u]) => String(u).includes("/demo/reset"));
+    expect(resetCalls).toHaveLength(0);
+  });
+
+  it("surfaces /analyst/ask HTTP 500 errors instead of masking them with offline fallback", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/healthz")) {
+        return new Response(JSON.stringify({ status: "ok" }), { status: 200 });
+      }
+      if (url.includes("/auth/session")) {
+        return new Response(
+          JSON.stringify({ authenticated: true, auth_required: true, demo_mode: false }),
+          { status: 200 }
+        );
+      }
+      if (url.endsWith("/events") || url.includes("/events?")) {
+        return new Response(
+          JSON.stringify({
+            events: [
+              {
+                id: "evt-ask-500",
+                ts: new Date().toISOString(),
+                source: "deception",
+                severity: "high",
+                type: "honeypot_hit",
+                details: { source_ip: "198.51.100.77", attempts: 3 },
+                analyst: {
+                  summary_en: "Probe detected",
+                  mitre_technique: "T1190",
+                  citations: ["T1190"],
+                  confidence: 0.75,
+                  requires_human_approval: true
+                }
+              }
+            ]
+          }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/analyst/incidents") || url.includes("/devices")) {
+        return new Response(JSON.stringify([]), { status: 200 });
+      }
+      if (url.includes("/sovereignty/status")) {
+        return new Response(
+          JSON.stringify({ sovereignty_mode: "BANGLADESH_ON_PREM_ONLY", cloud_egress_blocked: true }),
+          { status: 200 }
+        );
+      }
+      if (url.includes("/analyst/ask")) {
+        return new Response(JSON.stringify({ detail: "Simulated upstream 500" }), { status: 500 });
+      }
+      return new Response(JSON.stringify({}), { status: 200 });
+    });
+
+    render(<App />);
+
+    const input = await screen.findByPlaceholderText(/Ask in plain English or বাংলা/i);
+    fireEvent.change(input, { target: { value: "How do I block this IP?" } });
+    fireEvent.submit(input.closest("form")!);
+
+    expect(await screen.findByText(/Analyst API returned HTTP 500/i)).toBeInTheDocument();
+    expect(screen.queryByText(/client-side-offline-rag/i)).not.toBeInTheDocument();
   });
 });

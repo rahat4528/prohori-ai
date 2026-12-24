@@ -38,7 +38,7 @@ class TriageVerdictSchema(BaseModel):
     narrative_en: str = ""
     narrative_bn: str = ""
     citations: list[str] = Field(default_factory=list)
-    mitre_technique: str = "T1110.001"
+    mitre_technique: str | None = "T1110.001"
     recommended_action: str = "Monitor originating host and review telemetry."
     requires_human_approval: bool = True
     provider: str = "deterministic-offline-rag"
@@ -124,14 +124,17 @@ Return a single JSON object with these exact keys:
             except (TypeError, ValueError):
                 triage_result["confidence"] = 0.7
 
-            # Reconcile mitre_technique with knowledge base
-            mitre_val = str(triage_result.get("mitre_technique", "")).strip().strip("[]")
-            if mitre_val and mitre_val not in known_kb_ids:
+            # Reconcile mitre_technique with knowledge base (keep None when event has zero citations)
+            raw_mitre = triage_result.get("mitre_technique")
+            mitre_val = str(raw_mitre).strip().strip("[]") if raw_mitre is not None else ""
+            if not mitre_val or mitre_val.lower() == "none":
+                triage_result["mitre_technique"] = None
+            elif mitre_val not in known_kb_ids:
                 default_mitre = fallback_id or "T1110.001"
                 logger.warning(f"Reconciling ungrounded mitre_technique '{mitre_val}' to '{default_mitre}'")
                 triage_result["mitre_technique"] = default_mitre
-            elif not mitre_val and retrieved_docs:
-                triage_result["mitre_technique"] = retrieved_docs[0]["id"]
+            else:
+                triage_result["mitre_technique"] = mitre_val
 
             # Ensure required fields conform to TriageVerdictSchema
             triage_result.setdefault("requires_human_approval", True)
@@ -148,7 +151,6 @@ Return a single JSON object with these exact keys:
             fallback_dict = json.loads(offline_raw)
             fallback_dict["citations"] = kb_retriever.filter_grounded_citations(
                 fallback_dict.get("citations", []),
-                fallback="T1110.001",
             )
             fallback_dict["provider"] = "deterministic-offline-rag (fallback)"
             fallback_dict["model"] = "deterministic-rules-stix2.1"

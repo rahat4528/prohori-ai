@@ -142,7 +142,7 @@ It combines:
 Ensure these free tools are installed:
 1. **Git**: [https://git-scm.com/](https://git-scm.com/) (`git --version`)
 2. **Python 3.11+**: [https://www.python.org/](https://www.python.org/) *(Check "Add python.exe to PATH" during install)*
-3. **Node.js 18+**: [https://nodejs.org/](https://nodejs.org/) (`node --version` and `npm --version`)
+3. **Node.js 22 LTS** (`^20.19 || >=22.12` required): [https://nodejs.org/](https://nodejs.org/) (`node --version` and `npm --version`)
 
 ### 3.2 Step 1: Clone or Pull the Repository
 ```powershell

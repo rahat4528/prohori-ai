@@ -13,7 +13,7 @@ Includes:
   - Complete Tools, Dependencies, Pinned Versions & Official URLs
   - Full Audit Findings & Issues Remediation History (Judge Review F-01..F-16, Parts 1-3, Final, Clean-PC, Live Wi-Fi)
   - Honest Open Risks, Deferred Items & Manual Actions Register
-  - Empirical Benchmarks (Ollama 20-Alert Run, Offline RAG, Load Test) & Latest Verified Test Counts (31cfb2b)
+  - Empirical Benchmarks (Ollama 20-Alert Run, Offline RAG, Load Test) & Latest Verified Test Counts (2026-12-24)
   - Complete Setup, Slow-Wi-Fi Sparse Clone, Manual 5-Terminal, Docker & Troubleshooting Runbook
   - 3-Minute 5-Member Stage Script, Live Demo Checklist & 10-Question Judge Q&A Bank
 """
@@ -59,7 +59,7 @@ def build_html() -> str:
     size: A4;
     margin: 12mm 11mm 13mm 11mm;
     @bottom-left {{
-      content: "Prohori AI (প্রহরী) · Team Orionids · International AI Builders Congress 2026 (26 Dec · DIU) · Commit 31cfb2b";
+      content: "Prohori AI (প্রহরী) · Team Orionids · International AI Builders Congress 2026 (26 Dec · DIU) · Release 2026-12-24";
       font-size: 7.4pt;
       color: #3b4a6b;
       font-family: "Segoe UI", Arial, sans-serif;
@@ -371,7 +371,7 @@ def build_html() -> str:
     <strong>Event Portal:</strong> <a href="https://cloudcampbd.com/ai-builders-congress">cloudcampbd.com/ai-builders-congress</a> &nbsp;|&nbsp;
     <strong>GitHub Repository:</strong> <a href="https://github.com/rahat4528/prohori-ai">github.com/rahat4528/prohori-ai</a> &nbsp;|&nbsp;
     <strong>Live Console:</strong> <a href="https://prohori-ai.vercel.app">prohori-ai.vercel.app</a><br>
-    <strong>Verified HEAD Commit:</strong> <code>31cfb2b</code> (synced on <code>main</code> &amp; <code>scania-aps-prediction</code>) &nbsp;|&nbsp;
+    <strong>Release Baseline:</strong> <code>2026-12-24</code> Presentation-Readiness Hardened Build &nbsp;|&nbsp;
     <strong>Design Theme:</strong> Strict 90/10 Navy (<code>#14213D</code>) · Cream (<code>#F4EDE0</code>) · Coral (<code>#FF6258</code>)
   </div>
 </div>
@@ -380,7 +380,7 @@ def build_html() -> str:
   <div class="kpi-card"><div class="kpi-val">5 Services</div><div class="kpi-lbl">Ports 3000 · 8000 · 8081–8083</div></div>
   <div class="kpi-card"><div class="kpi-val">~32.0 ms</div><div class="kpi-lbl">Offline Median Triage</div></div>
   <div class="kpi-card"><div class="kpi-val">31 Records</div><div class="kpi-lbl">16 MITRE · 8 CVE · 7 CWE</div></div>
-  <div class="kpi-card"><div class="kpi-val">112 + 6</div><div class="kpi-lbl">Pytest + Vitest Passing</div></div>
+  <div class="kpi-card"><div class="kpi-val">123 + 9</div><div class="kpi-lbl">Pytest + Vitest Passing</div></div>
   <div class="kpi-card"><div class="kpi-val">~1.6 MB</div><div class="kpi-lbl">App Code (86 MB w/ Bloat)</div></div>
 </div>
 
@@ -419,8 +419,8 @@ def build_html() -> str:
 <div class="page-break"></div>
 
 <div class="box navy-bg">
-  <div class="box-title"><span>Executive Verdict — Honest Readiness Snapshot (Commit <code>31cfb2b</code>)</span> <span class="pill">Verified</span></div>
-  <p><strong>What is verified working right now:</strong> All P0/P1/P2/P3 security, honesty, and Clean-PC Windows portability issues across the Judge Review, Parts 1–3, Final Verification Report, Clean-PC Report, and Live Wi-Fi audit are fixed and tested (<strong>112 passed</strong> pytest, <strong>6 passed</strong> Vitest, 0 Ruff/Mypy/Oxlint/Palette errors, clean Windows 5-service cold install &amp; stop/restart cycle). <strong>What still needs human awareness:</strong> GitHub Actions CI needs manual copy into <code>.github/workflows/ci.yml</code> (token lacks <code>workflow</code> scope); the repo remains ~86 MB due to intentionally retained datasets/screenshots; Linux <code>start.sh</code>, Docker Compose runtime, Render deploy, real Postgres/<code>pgvector</code>, and native Bangla review (<code>docs/BANGLA_REVIEW.md</code>) remain unverified on this Windows host. See <strong>Section 8</strong> for the full open-items register.</p>
+  <div class="box-title"><span>Executive Verdict — Honest Readiness Snapshot (24 Dec 2026)</span> <span class="pill">Verified</span></div>
+  <p><strong>What is verified working right now:</strong> All P0/P1/P2/P3 security, honesty, Clean-PC Windows portability, and presentation-readiness fixes across the Judge Review, Parts 1–3, Final Verification Report, Clean-PC Report, Live Wi-Fi audit, and 24 Dec Presentation-Readiness Audit are fixed and tested (<strong>123 passed</strong> pytest, <strong>9 passed</strong> Vitest, 0 Ruff/Mypy/Oxlint/Palette errors, clean Windows 5-service boot &amp; stop/restart cycle). <strong>What still needs human awareness:</strong> GitHub Actions CI needs manual copy into <code>.github/workflows/ci.yml</code> (token lacks <code>workflow</code> scope); the repo remains ~86 MB due to intentionally retained datasets/screenshots; Linux <code>start.sh</code>, Docker Compose runtime, Render deploy, real Postgres/<code>pgvector</code>, and native Bangla review (<code>docs/BANGLA_REVIEW.md</code>) remain unverified on this Windows host. See <strong>Section 8</strong> for the full open-items register.</p>
 </div>
 
 <!-- ==================== SECTION 1: PROBLEM & INNOVATION ==================== -->
@@ -777,8 +777,8 @@ def build_html() -> str:
     <tr><td><strong>httpx</strong></td><td><code>&gt;=0.27.2,&lt;1</code> (<code>0.28.1</code>)</td><td>Prod</td><td>Async HTTP client for sensors, Abuse Guard proxy &amp; LLM calls (<code>trust_env=False</code>).</td><td><a href="https://www.python-httpx.org/">python-httpx.org</a></td></tr>
     <tr><td><strong>websockets</strong></td><td><code>&gt;=13.1,&lt;16</code> (<code>15.0.1</code>)</td><td>Prod</td><td>WebSocket transport &amp; Abuse Guard <code>/stream</code> relay (lock aligned from 17.4).</td><td><a href="https://websockets.readthedocs.io/">websockets</a></td></tr>
     <tr><td><strong>python-multipart</strong></td><td><code>&gt;=0.0.12,&lt;1</code> (<code>0.0.33</code>)</td><td>Prod</td><td>Parses HTML form POST payloads on Deception Honeypot login traps.</td><td><a href="https://pypi.org/project/python-multipart/">multipart</a></td></tr>
-    <tr><td><strong>pytest / pytest-asyncio</strong></td><td><code>&gt;=8,&lt;10</code> / <code>&gt;=0.23,&lt;2</code></td><td>Dev</td><td>Executes 112 backend, sensor, auth, concurrency &amp; launcher tests.</td><td><a href="https://pytest.org/">pytest.org</a></td></tr>
-    <tr><td><strong>Ruff &amp; Mypy</strong></td><td><code>&gt;=0.8</code> / <code>&gt;=1.11</code></td><td>Dev</td><td>Linting/import hygiene &amp; static typing across 94 Python files (0 errors).</td><td><a href="https://docs.astral.sh/ruff/">astral.sh/ruff</a></td></tr>
+    <tr><td><strong>pytest / pytest-asyncio</strong></td><td><code>&gt;=8,&lt;10</code> / <code>&gt;=0.23,&lt;2</code></td><td>Dev</td><td>Executes 123 backend, sensor, auth, concurrency &amp; launcher tests.</td><td><a href="https://pytest.org/">pytest.org</a></td></tr>
+    <tr><td><strong>Ruff &amp; Mypy</strong></td><td><code>&gt;=0.8</code> / <code>&gt;=1.11</code></td><td>Dev</td><td>Linting/import hygiene &amp; static typing across 96 Python files (0 errors).</td><td><a href="https://docs.astral.sh/ruff/">astral.sh/ruff</a></td></tr>
     <tr><td><strong>pip-audit</strong></td><td><code>&gt;=2.7.0</code></td><td>Dev</td><td>Scans Python dependencies against known CVE vulnerability advisories.</td><td><a href="https://pypi.org/project/pip-audit/">pip-audit</a></td></tr>
     <tr><td><strong>Playwright</strong></td><td><code>&gt;=1.48.0</code></td><td>Dev</td><td>Browser automation for live UI QA, runtime palette audits &amp; PDF exports.</td><td><a href="https://playwright.dev/">playwright.dev</a></td></tr>
     <tr><td><strong>python-pptx / qrcode / Pillow</strong></td><td><code>&gt;=1.0 / &gt;=8.0 / &gt;=10</code></td><td>Dev</td><td>Generates pitch deck <code>.pptx</code>, QR code PNGs &amp; image aspect fitting.</td><td><a href="https://python-pptx.readthedocs.io/">python-pptx</a></td></tr>
@@ -805,7 +805,7 @@ def build_html() -> str:
   <div class="tool-card">
     <div class="tool-name">Vitest · Testing Library · jsdom</div>
     <div class="tool-ver">^5.1.2 · ^16.3.3 · ^31.3.0</div>
-    Runs 6 frontend smoke tests covering DEMO banner, HITL failure &amp; handover modal.<br><a href="https://vitest.dev/">vitest.dev</a>
+    Runs 9 frontend smoke tests covering DEMO banner, HITL failure, Reset confirm &amp; handover modal.<br><a href="https://vitest.dev/">vitest.dev</a>
   </div>
   <div class="tool-card">
     <div class="tool-name">Oxlint</div>
@@ -841,7 +841,7 @@ def build_html() -> str:
 
 <div class="box coral-left">
   <div class="box-title">How This Project Was Hardened — Audit Evolution Summary <span class="pill">5 Audit Rounds</span></div>
-  <p>Across five consecutive engineering and security audit rounds, Prohori AI progressed from an early <strong>38–50 test</strong> hackathon prototype to a <strong>112 pytest + 6 Vitest</strong> hardened system verified live on Windows. <strong>Judge Review Scorecard Jump:</strong> Security <strong>4/10 &rarr; 9/10</strong> · Code Quality <strong>5/10 &rarr; 9/10</strong> · Reliability <strong>5/10 &rarr; 9/10</strong> · Functionality <strong>6/10 &rarr; 9/10</strong> · UI/UX <strong>7/10 &rarr; 9/10</strong> · Testing <strong>6/10 &rarr; 9/10</strong>.</p>
+  <p>Across six consecutive engineering and security audit rounds, Prohori AI progressed from an early <strong>38–50 test</strong> hackathon prototype to a <strong>123 pytest + 9 Vitest</strong> hardened system verified live on Windows. <strong>Judge Review Scorecard Jump:</strong> Security <strong>4/10 &rarr; 9/10</strong> · Code Quality <strong>5/10 &rarr; 9/10</strong> · Reliability <strong>5/10 &rarr; 9/10</strong> · Functionality <strong>6/10 &rarr; 9/10</strong> · UI/UX <strong>7/10 &rarr; 9/10</strong> · Testing <strong>6/10 &rarr; 9/10</strong>.</p>
 </div>
 
 <h3 class="sub-hdr">7A. Round 1 — Judge Review Audit (<code>F-01</code> to <code>F-16</code> · <code>docs/JUDGE_REVIEW.md</code>)</h3>
@@ -922,6 +922,7 @@ def build_html() -> str:
     <tr><td><code>41e30ae</code></td><td>20+ docs had stale <code>copy .env.example</code>, <code>Node 18+</code>, <code>4 services</code>, <code>STIX/Tailwind</code>, hardcoded <code>C:\diu\</code> paths, and old test counts.</td><td>Rewrote Windows-first setup guides &amp; swept claims across 21 markdown docs; zero hardcoded <code>C:\diu</code> paths left.</td></tr>
     <tr><td><code>9a13b8c</code></td><td><strong>Linux bug:</strong> <code>start.sh --stop</code> orphaned Vite on port <code>3000</code> (3/3 times); Node gate allowed <code>21.x</code> &amp; <code>22.0–22.11</code>; doc nits (<code>C:\Users\Rahat</code>, bare <code>npm</code>/<code>&amp;&amp;</code>).</td><td>Replaced subshell <code>npm run dev</code> with direct <code>exec ./node_modules/.bin/vite</code> + recursive <code>kill_tree()</code> in <code>start.sh</code>; tightened Node gate in <code>run.ps1</code>/<code>start.sh</code>/<code>package.json</code> to Vite 8's exact <code>^20.19.0 || &gt;=22.12.0</code>; verified Windows start&rarr;stop&rarr;restart (<code>8.6s</code>).</td></tr>
     <tr><td><code>31cfb2b</code></td><td>Live Wi-Fi check showed duplicate <code>"Router / Default Gateway (Wi-Fi Router / Default Gateway)"</code>, missing Tenda OUIs (<code>50:0F:F5</code>, <code>D8:32:14</code>), passive mode looked "Safe" without cue, manual key hunting, orphaned port listener when terminal closed manually.</td><td>Fixed OUI lookup precedence + added 5 Tenda prefixes; added passive-list banner in <code>ConnectedDevicesModal.tsx</code>; auto-copied <code>PROHORI_API_KEY</code> to clipboard in <code>run.ps1</code>; added port-owner cleanup in <code>Stop-TrackedProcesses</code>; bumped readiness timeout to <code>5s</code>; enabled <code>ENABLE_LAN_SCAN=true</code> in local gitignored <code>c:\diu\.env</code> only.</td></tr>
+    <tr><td><code>24 Dec</code></td><td>Loopback XFF spoofing via uvicorn proxy headers; regex/non-IPv6 firewall gaps; weak placeholder keys; rate-limiter <code>/auth/login</code> flood lockout; gateway/special-IP block allowed; UI offline fallback masking HTTP errors &amp; missing Reset confirm.</td><td>Added <code>--no-proxy-headers</code> to launchers/Dockerfiles; IPv4/IPv6 validation, scoped triage &amp; out-of-scope abstention; weak-key rejection; <code>/auth/login</code> exemption; special/gateway IP refusal; Reset confirm, honest Ask error &amp; <code>0</code> Oxlint warnings (<code>123</code> Pytest + <code>9</code> Vitest).</td></tr>
   </tbody>
 </table>
 
@@ -961,7 +962,7 @@ def build_html() -> str:
       <tr><td><strong>Scale / Single-Process Limits</strong></td><td>Architecture</td><td>Sliding-window rate limiter, 10s dedup cache, and honeypot trackers live in per-process memory. Event pruning (<code>5,000</code> max) runs on ~250s loop cadence. Horizontal multi-replica scaling needs Redis/Postgres shared state.</td></tr>
       <tr><td><strong>Enforcement &amp; Threat Model</strong></td><td>Security Scope</td><td><strong>Approve Defense</strong> updates Prohori's software denylist + <code>blocked_ips</code>; it never edits host OS <code>iptables</code>/<code>UFW</code> silently. <code>X-Operator-Id</code> is an advisory label, not cryptographic identity. WS query-string keys can appear in proxy logs (header/cookie preferred). Host OS compromise or leaked <code>PROHORI_API_KEY</code> requires rotation + restart.</td></tr>
       <tr><td><strong>Architecture / Hygiene Debt</strong></td><td>Maintainability</td><td><code>api/app/main.py</code> (~1,128 lines) and <code>network_discovery.py</code> (~1,165 lines) remain large; Alembic migrations &amp; FKs absent (<code>create_all</code> only); <code>analyst</code> payload typed as <code>dict[str, Any]</code>; 113+ earlier commits used generic author <code>"Prohori Builder"</code> (now set to <code>rahat4528</code>).</td></tr>
-      <tr><td><strong>Minor Local / Form Items</strong></td><td>Presentation</td><td>Two local clones exist on dev PC (<code>C:\diu</code> updated to <code>31cfb2b</code> + <code>ENABLE_LAN_SCAN=true</code>; earlier <code>C:\prohori-ai</code> test copy was still running pre-fix code when last checked). Older docs still have minor <code>[FILL]</code> placeholders.</td></tr>
+      <tr><td><strong>Minor Local / Form Items</strong></td><td>Presentation</td><td>Two local clones exist on dev PC (<code>C:\diu</code> updated to the 24 Dec 2026 release + <code>ENABLE_LAN_SCAN=true</code>; earlier <code>C:\prohori-ai</code> test copy may hold an older revision if not pulled). Older docs still have minor <code>[FILL]</code> placeholders.</td></tr>
     </tbody>
   </table>
 </div>
@@ -1004,19 +1005,19 @@ def build_html() -> str:
 
 <div class="page-break"></div>
 
-<h3 class="sub-hdr" style="margin-top:2px;">Latest Verification Suite Results (Executed After Final Edit — Commit <code>31cfb2b</code>)</h3>
+<h3 class="sub-hdr" style="margin-top:2px;">Latest Verification Suite Results (Executed After Final Edit — 24 Dec 2026)</h3>
 <table class="compact-tbl">
   <thead>
     <tr><th style="width:27%">Check / Command</th><th style="width:22%">Result</th><th style="width:51%">Observed Evidence &amp; Notes</th></tr>
   </thead>
   <tbody>
-    <tr><td><code>pytest -p asyncio -v</code></td><td><strong>112 passed</strong> (0 failed)</td><td><code>26.20s</code> · API, Auth Matrix, Devices, OUI, Handover, Sensors, PS 5.1 AST, Vite 8 Node gate &amp; Semantic Citations. <em>(1 pre-existing Pydantic/async warning.)</em></td></tr>
+    <tr><td><code>pytest -p asyncio -v</code></td><td><strong>123 passed</strong> (0 failed)</td><td><code>27.11s</code> · API, Auth Matrix, Devices, OUI, Handover, Sensors, PS 5.1 AST, Vite 8 Node gate, Offline Abstention &amp; Semantic Citations. <em>(1 pre-existing Pydantic/async warning.)</em></td></tr>
     <tr><td><code>ruff check .</code></td><td><strong>All checks passed!</strong></td><td>0 lint or import-ordering issues across repository (incl. <code>Last-09/</code> generator).</td></tr>
-    <tr><td><code>mypy .</code></td><td><strong>Success (94 files)</strong></td><td>0 static typing errors across 94 Python source files.</td></tr>
+    <tr><td><code>mypy .</code></td><td><strong>Success (96 files)</strong></td><td>0 static typing errors across 96 Python source files.</td></tr>
     <tr><td><code>scripts/check_palette.py</code></td><td><strong>PASS (27 files)</strong></td><td>100% Navy/Cream/Coral compliance — zero unauthorized hex colors.</td></tr>
-    <tr><td><code>npm.cmd --prefix web run lint</code></td><td><strong>0 warnings, 0 errors</strong></td><td>Oxlint checked 25 files with 116 rules in 190 ms.</td></tr>
-    <tr><td><code>npm.cmd --prefix web test</code></td><td><strong>6 passed (6)</strong></td><td>Vitest smoke tests: DEMO banner, HITL honest failure, Handover EN/BN modal &amp; copy.</td></tr>
-    <tr><td><code>npm.cmd --prefix web run build</code></td><td><strong>Built in 1.01s</strong></td><td>Clean <code>tsc -b</code> + Vite 8.3.8 code-split production build (main chunk 416.53 kB).</td></tr>
+    <tr><td><code>npm.cmd --prefix web run lint</code></td><td><strong>0 warnings, 0 errors</strong></td><td>Oxlint checked 25 files with 116 rules in 227 ms.</td></tr>
+    <tr><td><code>npm.cmd --prefix web test</code></td><td><strong>9 passed (9)</strong></td><td>Vitest smoke tests: DEMO banner, HITL honest failure, Reset confirm, Ask error &amp; Handover EN/BN modal.</td></tr>
+    <tr><td><code>npm.cmd --prefix web run build</code></td><td><strong>Built in 1.42s</strong></td><td>Clean <code>tsc -b</code> + Vite 8.3.8 code-split production build (main chunk 421.40 kB).</td></tr>
     <tr><td><strong>Windows Live Start &rarr; Stop &rarr; Restart</strong></td><td><strong>PASS (8.6s warm boot)</strong></td><td>All 5 ports (<code>8000/8081/8082/8083/3000</code>) returned HTTP <code>200</code> &amp; freed cleanly both stops.</td></tr>
     <tr><td><strong>Clean Cold-Start Install (41e30ae)</strong></td><td><strong>PASS (430.1s slow ISP)</strong></td><td>Fresh tracked clone (no <code>.env</code>/<code>.venv</code>/<code>node_modules</code>): generated key, installed pip + <code>npm ci</code> (24s), E2E auth/ingest/approve/verify/handover all passed.</td></tr>
     <tr><td><strong>Real Local Wi-Fi Scan (<code>192.168.0.x</code>)</strong></td><td><strong>PASS (5 real devices)</strong></td><td><code>.103</code> DESKTOP-A8KSKSG (<strong>high 65</strong>, ports <code>445/135/139</code>); <code>.1</code> Tenda Router (<strong>medium 27</strong>, HTTP <code>80</code>); <code>.100</code> Tenda Device; <code>.101/.102</code> randomized phones (low).</td></tr>
@@ -1106,7 +1107,7 @@ docker compose -f infra/docker-compose.yml --env-file .env up --build -d</pre>
   <div class="box">
     <div class="box-title">Check GitHub Sync Status (1 Command or Browser) <span class="pill-outline">Git</span></div>
     <pre>git status</pre>
-    <p style="font-size:7.4pt;">Healthy output reads: <strong><code>Your branch is up to date with 'origin/...'</code></strong> and <strong><code>nothing to commit, working tree clean</code></strong>. Or open <a href="https://github.com/rahat4528/prohori-ai">github.com/rahat4528/prohori-ai</a> and confirm the latest commit matches <code>31cfb2b</code>.</p>
+    <p style="font-size:7.4pt;">Healthy output reads: <strong><code>Your branch is up to date with 'origin/...'</code></strong> and <strong><code>nothing to commit, working tree clean</code></strong>. Or open <a href="https://github.com/rahat4528/prohori-ai">github.com/rahat4528/prohori-ai</a> and confirm the latest commit on <code>main</code> is synced.</p>
   </div>
 </div>
 
@@ -1135,18 +1136,18 @@ docker compose -f infra/docker-compose.yml --env-file .env up --build -d</pre>
     <tr><th style="width:6%">Slide</th><th style="width:10%">Time</th><th style="width:23%">Speaker (Confirmed Role)</th><th style="width:61%">Word-for-Word Spoken Script (Total: 180s)</th></tr>
   </thead>
   <tbody>
-    <tr><td><strong>1</strong></td><td><code>0:00–0:15</code></td><td><strong>Mahamudol Hasan Rahat</strong><br><em>Team Lead · Full-Stack Dev</em></td><td>"Assalamu Alaikum judges. We are Team Orionids competing in SecureAI. We built <strong>Prohori AI (প্রহরী)</strong> — Bangladesh's self-hostable, bilingual AI Security Operations Center that protects institutions without sending internal security logs to foreign clouds."</td></tr>
-    <tr><td><strong>2</strong></td><td><code>0:15–0:30</code></td><td><strong>Mahamudol Hasan Rahat</strong></td><td>"Universities, regional clinics, and SMEs have 1–2 IT staff—never a 24/7 SOC team. Commercial SIEMs cost too much, cloud tools risk national data sovereignty, and cryptic English alerts leave local admins guessing during 2 AM attacks."</td></tr>
-    <tr><td><strong>3</strong></td><td><code>0:30–0:48</code></td><td><strong>Mahamudol Hasan Rahat</strong></td><td>"I engineered our 5-service architecture around FastAPI on port 8000. All routes fail closed with API keys and HttpOnly cookies, scrub secrets before storage, fall back cleanly from Postgres to SQLite, and stream live over WebSockets. Next, Fahim covers our sensors."</td></tr>
-    <tr><td><strong>4</strong></td><td><code>0:48–1:04</code></td><td><strong>Fahim Safwan</strong><br><em>Full-Stack Developer</em></td><td>"Thanks Rahat. I built three defensive sensors: Deception Honeypot (8081) logging password metadata with zero plaintext storage; API Abuse Guard (8082) blocking flood bursts; and Discovery Scanner (8083) locked to allowlisted IPs against SSRF."</td></tr>
-    <tr><td><strong>5</strong></td><td><code>1:04–1:20</code></td><td><strong>Fahim Safwan</strong></td><td>"Prohori also maps connected Wi-Fi devices—routers, laptops, and phones—flagging risky open ports like Windows SMB 445 or router HTTP 80 and marking likely attack targets as telemetry flows through scrubbing and correlation."</td></tr>
-    <tr><td><strong>6</strong></td><td><code>1:20–1:46</code></td><td><strong>Adnan Sami</strong><br><em>AI / ML Engineer</em></td><td>"Thanks Fahim. Commercial LLM wrappers fail offline or hallucinate. Our Dual-Plane AI Core runs Plane 1 offline in ~32 ms with zero API keys and powers our EN/BN Shift Handover Reports, retrieving from 31 curated MITRE, CVE, and CWE docs with a strict citation filter. Optional Plane 2 adds local Ollama Llama 3.2 asynchronously."</td></tr>
-    <tr><td><strong>7</strong></td><td><code>1:46–2:03</code></td><td><strong>AS Nehal</strong><br><em>UX Designer</em></td><td>"Thanks Adnan. Good detection fails if the UI overwhelms staff. I designed a 2-column workspace for 5-second clarity—live alerts on the left, plain-language What/Why/Fix on the right—plus 1-click English-to-Bangla translation across every card, chat, Wi-Fi check, and handover view."</td></tr>
-    <tr><td><strong>8</strong></td><td><code>2:03–2:18</code></td><td><strong>AS Nehal</strong></td><td>"Every view enforces our 90/10 design system: calm Navy and Cream surfaces give 13.7-to-1 WCAG AAA contrast, Coral marks only critical actions, and bundled fonts eliminate external CDNs. Rajimul will cover governance and impact."</td></tr>
-    <tr><td><strong>9</strong></td><td><code>2:18–2:34</code></td><td><strong>Rajimul Islam</strong><br><em>Product</em></td><td>"Thanks Nehal. Prohori enforces Human-in-the-Loop governance—it never cuts traffic silently. When an operator clicks Approve Defense, it blocks the IP on our software denylist and appends a SHA-256 hash-chained entry verified via <code>/audit/verify</code>."</td></tr>
-    <tr><td><strong>10</strong></td><td><code>2:34–2:45</code></td><td><strong>Rajimul Islam</strong></td><td>"Our build passes 112 backend pytest tests, 6 Vitest smoke tests, Ruff lint, Mypy across 94 files, and 100% 90/10 palette audits, with 1-click Windows and Linux launchers."</td></tr>
-    <tr><td><strong>11</strong></td><td><code>2:45–2:55</code></td><td><strong>Rajimul Islam</strong></td><td>"Target adopters are universities, SMEs, and clinics on standard PCs—launching with a $0 open-source Community Core alongside an enterprise on-premises support hypothesis for compliance and multi-node scale."</td></tr>
-    <tr><td><strong>12</strong></td><td><code>2:55–3:00</code></td><td><strong>Rajimul Islam</strong> (All 5)</td><td>"<strong>Prohori AI</strong> brings sovereign cyber defense to our mother tongue. Scan the QR code to explore our repository and live demo. Thank you!"</td></tr>
+    <tr><td><strong>1</strong></td><td><code>0:00–0:15</code></td><td><strong>Mahamudol Hasan Rahat</strong><br><em>Team Lead · Full-Stack Dev</em></td><td>"Assalamu Alaikum judges. We are Team Orionids in SecureAI. We built <strong>Prohori AI (প্রহরী)</strong> — Bangladesh's sovereign, bilingual AI Security Operations Center that never leaks internal logs abroad."</td></tr>
+    <tr><td><strong>2</strong></td><td><code>0:15–0:30</code></td><td><strong>Mahamudol Hasan Rahat</strong></td><td>"Universities, clinics, and SMEs rely on one or two IT staff—not a 24/7 SOC. Commercial SIEMs cost too much, and cryptic English alerts leave teams blind at 2 AM."</td></tr>
+    <tr><td><strong>3</strong></td><td><code>0:30–0:48</code></td><td><strong>Mahamudol Hasan Rahat</strong></td><td>"I engineered our 5-service FastAPI core on port 8000. Every endpoint fails closed via API keys and HttpOnly cookies, scrubs secrets before storage, falls back cleanly to SQLite, and streams live alerts. Next, Fahim covers sensors."</td></tr>
+    <tr><td><strong>4</strong></td><td><code>0:48–1:04</code></td><td><strong>Fahim Safwan</strong><br><em>Full-Stack Developer</em></td><td>"Thanks Rahat. I built three defensive sensors: our Deception Honeypot on 8081 storing metadata without plaintext passwords, Abuse Guard proxy on 8082 blocking bursts, and Discovery Scanner on 8083 locked against SSRF."</td></tr>
+    <tr><td><strong>5</strong></td><td><code>1:04–1:20</code></td><td><strong>Fahim Safwan</strong></td><td>"Prohori also maps connected Wi-Fi devices—routers, laptops, and phones—flagging risky open ports like SMB 445 or router HTTP 80 while streaming scrubbed, correlated alerts in real time. Now Adnan covers AI."</td></tr>
+    <tr><td><strong>6</strong></td><td><code>1:20–1:46</code></td><td><strong>Adnan Sami</strong><br><em>AI / ML Engineer</em></td><td>"Thanks Fahim. Cloud LLM wrappers fail offline or hallucinate. Our Dual-Plane AI Core triages in ~32 milliseconds offline with zero keys, drives EN/BN handover reports, grounds every verdict in 31 curated MITRE, CVE, and CWE records, and optionally adds local Ollama Llama 3.2."</td></tr>
+    <tr><td><strong>7</strong></td><td><code>1:46–2:03</code></td><td><strong>AS Nehal</strong><br><em>UX Designer</em></td><td>"Thanks Adnan. Good detection fails if the interface causes panic. I designed a calm two-column console for 5-second clarity—plus one-click Bangla switching across alerts, Q&amp;A, Wi-Fi checks, and handover reports."</td></tr>
+    <tr><td><strong>8</strong></td><td><code>2:03–2:18</code></td><td><strong>AS Nehal</strong></td><td>"Every view enforces our 90/10 design system: Navy and Cream deliver 13.7-to-1 WCAG AAA contrast, Coral highlights critical actions, and local fonts eliminate external CDNs in default Sovereign Mode. Next, Rajimul."</td></tr>
+    <tr><td><strong>9</strong></td><td><code>2:18–2:34</code></td><td><strong>Rajimul Islam</strong><br><em>Product</em></td><td>"Thanks Nehal. Prohori enforces Human-in-the-Loop governance—it never blocks silently. Clicking Approve Defense updates our software denylist, verifies target IPs, and commits a SHA-256 hash-chained audit entry verified via <code>/audit/verify</code>."</td></tr>
+    <tr><td><strong>10</strong></td><td><code>2:34–2:45</code></td><td><strong>Rajimul Islam</strong></td><td>"Our build passes 123 pytest tests, 9 Vitest UI tests, Ruff, Mypy across 96 files, and 100% palette checks—with one-click Windows and Linux launchers."</td></tr>
+    <tr><td><strong>11</strong></td><td><code>2:45–2:55</code></td><td><strong>Rajimul Islam</strong></td><td>"We target universities, SMEs, and clinics on standard PCs—launching with a $0 open-source core plus an enterprise on-premises support hypothesis."</td></tr>
+    <tr><td><strong>12</strong></td><td><code>2:55–3:00</code></td><td><strong>Rajimul Islam</strong> (All 5)</td><td>"<strong>Prohori AI</strong> brings sovereign cyber defense to our mother tongue. Scan the QR code to explore. We're ready for Q&amp;A!"</td></tr>
   </tbody>
 </table>
 
@@ -1212,7 +1213,7 @@ docker compose -f infra/docker-compose.yml --env-file .env up --build -d</pre>
     <div class="box-title">Official Links, Deliverables &amp; Sign-Off <span class="pill">Team Orionids</span></div>
     <p style="margin-bottom:4px;"><strong>Competition:</strong> International AI Builders Congress 2026 — <strong>26 December 2026</strong>, Daffodil International University (DIU), Ashulia Campus, Dhaka, Bangladesh</p>
     <p style="margin-bottom:4px;"><strong>Event Portal:</strong> <a href="https://cloudcampbd.com/ai-builders-congress" style="color:#ff6258;">https://cloudcampbd.com/ai-builders-congress</a></p>
-    <p style="margin-bottom:4px;"><strong>GitHub Repository:</strong> <a href="https://github.com/rahat4528/prohori-ai" style="color:#ff6258;">https://github.com/rahat4528/prohori-ai</a> &nbsp; (HEAD: <code>31cfb2b</code>)</p>
+    <p style="margin-bottom:4px;"><strong>GitHub Repository:</strong> <a href="https://github.com/rahat4528/prohori-ai" style="color:#ff6258;">https://github.com/rahat4528/prohori-ai</a> &nbsp; (24 Dec 2026 Release)</p>
     <p style="margin-bottom:4px;"><strong>Live Operator Console:</strong> <a href="https://prohori-ai.vercel.app" style="color:#ff6258;">https://prohori-ai.vercel.app</a></p>
     <p style="margin-bottom:0;"><strong>Companion Files in <code>Last-09/</code>:</strong> <code>Prohori_AI_26Dec_Pitch_Deck.pptx</code> (12 slides · 3 min) · <code>Three_Minute_5_Member_Script.md</code> · <code>generate_last09_deliverables.py</code> · <code>generate_comprehensive_report.py</code></p>
   </div>

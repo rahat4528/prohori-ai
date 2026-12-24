@@ -262,7 +262,7 @@ async def proxy_pass(request: Request, path: str):
         body_chunks.append(chunk)
     body = b"".join(body_chunks)
 
-    client = httpx.AsyncClient(timeout=10.0)
+    client = httpx.AsyncClient(timeout=10.0, trust_env=False)
     upstream_resp = None
     try:
         upstream_req = client.build_request(

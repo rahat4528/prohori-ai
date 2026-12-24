@@ -26,7 +26,7 @@ You can experience the complete Prohori AI detection, triage, and mitigation wor
  │                              60-SECOND EVALUATION WORKFLOW                             │
  ├────────────────────────────────────────────────────────────────────────────────────────┤
  │ 1. Ingest Attacks  👉 Click "Run demo" in the top header. Watch live threats stream in.│
- │ 2. Inspect Triage  👉 Click "Brute Force Suspected (192.168.1.189)" in the alert list. │
+ │ 2. Inspect Triage  👉 Click "Brute Force Suspected (198.51.100.189)" in the alert list. │
  │ 3. Ask AI Analyst  👉 Click the "Firewall commands" chip inside the threat chat panel. │
  │ 4. Verify Commands 👉 See instant iptables/nftables firewall rules generated for the IP│
  │ 5. Approve Defense 👉 Click "Approve Defense Countermeasure" (Human-in-the-Loop gate). │
@@ -65,7 +65,7 @@ git sparse-checkout set api analyst knowledge sensors web scripts infra
 **2. Sign in when the browser opens `http://127.0.0.1:3000`:**
 - Do **not** copy `.env.example` — `.\start_all.bat` creates `.env` with a fresh random `PROHORI_API_KEY` automatically, installs Python & web packages, starts all 5 services, and **auto-copies the key to your Windows clipboard**.
 - Click **Operator Sign-In**, press **`Ctrl+V`**, and click **Sign In**. *(If you ever need the key again: run `notepad .env` inside `C:\prohori-ai` and copy the text after `PROHORI_API_KEY=`.)*
-- **Not asked for a key?** If you already signed in on that running API instance, your browser keeps an **8-hour `HttpOnly` session cookie** (`prohori_session`). Click **Sign Out** (or restart the API / open Incognito) to see the sign-in dialog again.
+- **Not asked for a key?** If you already signed in with the same `PROHORI_API_KEY`, your browser keeps an **8-hour `HttpOnly` session cookie** (`prohori_session`, derived from that key so it even survives API restarts). Click **Sign Out** (or open Incognito / rotate `PROHORI_API_KEY`) to see the sign-in dialog again.
 
 **3. Already cloned on this PC? (Skip `git clone`):**
 ```powershell
@@ -339,7 +339,7 @@ Windows 10/11 with the built-in PowerShell 5.1 is the primary, best-tested path.
    - **Windows Firewall prompt:** loopback mode (`127.0.0.1`) needs no inbound LAN access. If you explicitly opt into LAN mode (`.\run.ps1 -Lan` on trusted networks only), allow **Private networks** (leave Public unticked).
 
 **5. Sign in:**
-   The browser opens <http://127.0.0.1:3000>. On Windows, `start_all.bat` **auto-copies `PROHORI_API_KEY` to your clipboard** — click **Operator Sign-In**, press **`Ctrl+V`**, and click **Sign In**. *(Backup: run `notepad .env` in `C:\prohori-ai` and copy everything after `PROHORI_API_KEY=`.)* If the browser was already signed in during the same API session, it keeps an **8-hour `HttpOnly` session cookie** until you click **Sign Out** or restart the API. Live telemetry stays locked until signed in — that is expected fail-closed behavior. Never commit `.env` or share the key.
+   The browser opens <http://127.0.0.1:3000>. On Windows, `start_all.bat` **auto-copies `PROHORI_API_KEY` to your clipboard** — click **Operator Sign-In**, press **`Ctrl+V`**, and click **Sign In**. *(Backup: run `notepad .env` in `C:\prohori-ai` and copy everything after `PROHORI_API_KEY=`.)* If the browser was already signed in with the same key, it keeps an **8-hour `HttpOnly` session cookie** (which persists across API restarts while `PROHORI_API_KEY` is unchanged) until you click **Sign Out** or open Incognito. Live telemetry stays locked until signed in — that is expected fail-closed behavior. Never commit `.env` or share the key. (Launchers start Uvicorn with `--no-proxy-headers` by default so loopback `X-Forwarded-For` headers cannot spoof source IPs.)
 
 **6. Ports (all loopback `127.0.0.1` by default):**
 
@@ -587,7 +587,7 @@ Choose the launch method that fits your workflow:
      .\.venv\Scripts\python.exe scripts/verify_live_ui.py
      ```
 - **Expected Output**:
-  - Pytest: `111+ passed` (+ Vitest `6 passed`)
+  - Pytest: `123 passed` (+ Vitest `9 passed`)
   - Ruff & Mypy: `All checks passed!` / `Success: no issues found`
   - Palette Linter: `[PASS] 100% Palette Compliance! Zero unauthorized colors detected.`
   - Oxlint: `Found 0 warnings and 0 errors.`
@@ -678,7 +678,7 @@ In addition to local on-premises execution, Prohori AI is deployed across high-a
 | **ReDoc Technical Docs** | FastAPI ReDoc | `/redoc` on active API host | 🟢 Active |
 | **WebSocket Event Stream**| FastAPI WebSocket | `/stream` on active API host | 🟢 Duplex |
 
-### Master Backend REST Endpoints (18 Endpoints)
+### Core Backend REST & WebSocket Endpoints (19 Highlighted of 55 Registered Routes)
 
 | Method | Endpoint | Description |
 |---|---|---|

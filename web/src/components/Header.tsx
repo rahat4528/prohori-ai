@@ -37,6 +37,7 @@ interface HeaderProps {
   onOpenConnectedDevices?: () => void;
   authenticated?: boolean;
   authRequired?: boolean;
+  backendOffline?: boolean;
   onOpenSignIn?: () => void;
   onSignOut?: () => void;
 }
@@ -60,6 +61,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenConnectedDevices,
   authenticated = false,
   authRequired = false,
+  backendOffline = false,
   onOpenSignIn,
   onSignOut
 }) => {
@@ -109,6 +111,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   const isBn = globalLanguage === "bn";
   const isOffline = !activeProvider || activeProvider.toLowerCase().includes("deterministic") || activeProvider.toLowerCase().includes("offline");
+  const isPreviewOrLocked = backendOffline || (authRequired && !authenticated);
 
   return (
     <header
@@ -235,8 +238,10 @@ export const Header: React.FC<HeaderProps> = ({
             border: "1px solid var(--cream-alpha-25)"
           }}
           title={
-            isOffline
-              ? "100% air-gapped in Sovereign Mode (default): Grounded in local STIX 2.1 threat database with zero cloud egress unless switched to Cloud Mode"
+            isPreviewOrLocked
+              ? "Backend offline or awaiting sign-in — running in local preview mode"
+              : isOffline
+              ? "Sovereign Mode (default): Curated MITRE/CVE/CWE database and deterministic analysis with zero cloud LLM egress unless switched to Cloud Mode"
               : `Active Neural LLM: ${activeProvider}`
           }
         >
@@ -251,7 +256,11 @@ export const Header: React.FC<HeaderProps> = ({
             }}
           />
           <span>
-            {isOffline
+            {backendOffline
+              ? (isBn ? "প্রিভিউ মোড: অফলাইন নমুনা" : "Preview Mode: Offline Fallback")
+              : authRequired && !authenticated
+              ? (isBn ? "সাইন-ইন প্রয়োজন (সুরক্ষিত)" : "Sign-In Required (Locked)")
+              : isOffline
               ? (isBn ? "সার্বভৌম আরএজি: সক্রিয় (অন-প্রিম)" : "Sovereign RAG: Active (On-Prem)")
               : `LLM: ${activeProvider}`}
           </span>
@@ -478,6 +487,7 @@ export const Header: React.FC<HeaderProps> = ({
               {/* Data Sovereignty Toggle */}
               <button
                 onClick={() => {
+                  setIsMoreOpen(false);
                   onToggleSovereignty();
                 }}
                 className="dropdown-item"

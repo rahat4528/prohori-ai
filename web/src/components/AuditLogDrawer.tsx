@@ -30,16 +30,23 @@ export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({
   const isBn = globalLanguage === "bn";
   const [logs, setLogs] = useState<AuditEntry[]>([]);
   const [loading, setLoading] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
     if (!isOpen) return;
     let isMounted = true;
     Promise.resolve().then(() => {
-      if (isMounted) setLoading(true);
+      if (isMounted) {
+        setLoading(true);
+        setFetchError(null);
+      }
     });
     fetch(`${apiBase}/audit?limit=50`, { credentials: "include" })
       .then(async (r) => {
+        if (r.status === 401) {
+          throw new Error(isBn ? "অডিট লগ দেখতে সাইন ইন করুন (HTTP 401)।" : "Sign in with PROHORI_API_KEY to view the audit log (HTTP 401).");
+        }
         if (!r.ok) {
           throw new Error(`Audit API returned HTTP ${r.status}`);
         }
@@ -48,9 +55,14 @@ export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({
       .then((d) => {
         if (isMounted) setLogs(Array.isArray(d) ? d : []);
       })
-      .catch((e) => {
+      .catch((e: any) => {
         console.error("Error loading audit logs:", e);
-        if (isMounted) setLogs([]);
+        if (isMounted) {
+          setLogs([]);
+          setFetchError(
+            e?.message || (isBn ? "ব্যাকএন্ড সংযোগ না থাকায় অডিট লগ পাওয়া যায়নি।" : "Could not load audit log (backend offline or unreachable).")
+          );
+        }
       })
       .finally(() => {
         if (isMounted) setLoading(false);
@@ -58,7 +70,7 @@ export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [isOpen, apiBase]);
+  }, [isOpen, apiBase, isBn]);
 
   // Close on ESC
   useEffect(() => {
@@ -96,6 +108,9 @@ export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({
   return (
     <div
       onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label={isBn ? "অডিট লগ" : "Hash-Chained Audit Log"}
       style={{
         position: "fixed",
         inset: 0,
@@ -201,6 +216,22 @@ export const AuditLogDrawer: React.FC<AuditLogDrawerProps> = ({
           {loading ? (
             <div style={{ textAlign: "center", padding: "40px", color: "var(--navy-alpha-75)", fontSize: "15px" }}>
               {isBn ? "ডেটাবেস থেকে অডিট লগ লোড হচ্ছে..." : "Loading audit logs from database..."}
+            </div>
+          ) : fetchError ? (
+            <div
+              role="alert"
+              style={{
+                padding: "18px",
+                borderRadius: "8px",
+                background: "var(--coral-alpha-15)",
+                border: "1.5px solid var(--coral)",
+                color: "var(--navy)",
+                fontSize: "14px",
+                fontWeight: 700,
+                textAlign: "center"
+              }}
+            >
+              {fetchError}
             </div>
           ) : filteredLogs.length === 0 ? (
             <div style={{ textAlign: "center", padding: "40px", color: "var(--navy-alpha-75)", fontSize: "15px" }}>

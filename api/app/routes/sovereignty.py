@@ -374,6 +374,34 @@ async def approve_countermeasure(
         )
     target = validated_ip or raw_target
 
+    if validated_ip:
+        ip_obj = ipaddress.ip_address(validated_ip)
+        is_special_protected = bool(
+            ip_obj.is_loopback
+            or ip_obj.is_unspecified
+            or ip_obj.is_multicast
+            or ip_obj.is_link_local
+            or str(ip_obj) == "255.255.255.255"
+        )
+        if is_special_protected and os.getenv("ALLOW_SELF_BLOCK", "false").lower() != "true":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Safety refusal: cannot block loopback, broadcast, multicast, or special-use IP '{target}'.",
+            )
+        try:
+            from ..network_discovery import get_default_gateway_ip
+
+            gw_ip = get_default_gateway_ip()
+            if gw_ip and validated_ip == gw_ip and os.getenv("ALLOW_SELF_BLOCK", "false").lower() != "true":
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"Safety refusal: cannot block default gateway router IP '{target}'.",
+                )
+        except HTTPException:
+            raise
+        except Exception:
+            pass
+
     if (
         default_limiter
         and validated_ip
@@ -500,7 +528,7 @@ async def list_denylist(_: str = Depends(verify_api_key)):
 async def remove_denylist(
     ip: str,
     db: AsyncSession = Depends(get_db),
-    _: None = Depends(verify_api_key),
+    operator_principal: str = Depends(verify_api_key),
 ):
     """Operator unblock action."""
     cleaned = ip.strip()
@@ -514,10 +542,11 @@ async def remove_denylist(
     await record_audit_entry(
         session=db,
         action_type="DENYLIST_UNBLOCKED",
-        actor="HUMAN_OPERATOR",
+        actor=f"HUMAN_OPERATOR ({operator_principal})",
         model_used="HUMAN_IN_THE_LOOP",
         verdict={"target": cleaned, "decision": "REMOVED_FROM_DENYLIST"},
         human_approved=True,
+        operator_id=operator_principal,
         commit=False,
     )
     await db.commit()
@@ -572,6 +601,8 @@ async def toggle_sovereignty(
 
     if mode == "local":
         message = "Data sovereignty active: Cloud egress blocked. Using local engine."
+    elif triage_agent.provider.provider_name == "deterministic-offline-rag":
+        message = "Cloud egress permitted, but no cloud API keys configured; staying on deterministic-offline-rag."
     else:
         message = "Cloud mode enabled: External LLM APIs permitted."
 

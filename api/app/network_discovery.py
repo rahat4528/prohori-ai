@@ -566,6 +566,12 @@ OUI_DATABASE: dict[str, tuple[str, str]] = {
     "B4:0F:3B": ("Tenda Technology", "router"),
     "CC:2D:21": ("Tenda Technology", "router"),
     "D8:32:14": ("Tenda Technology", "router"),
+
+    # Cisco Meraki (University / Enterprise Wi-Fi Gateways & Access Points)
+    "00:18:0A": ("Cisco Meraki", "router"),
+    "88:15:44": ("Cisco Meraki", "router"),
+    "AC:17:C8": ("Cisco Meraki", "router"),
+    "E0:55:3D": ("Cisco Meraki", "router"),
 }
 
 
@@ -1761,6 +1767,52 @@ def assess_device_security(
     return enriched
 
 
+_LAST_SCAN_META: dict[str, Any] = {"ap_isolation_detected": False}
+
+
+def get_last_scan_meta() -> dict[str, Any]:
+    """Return metadata flags from the latest LAN discovery run (e.g., AP isolation / Proxy ARP)."""
+    return dict(_LAST_SCAN_META)
+
+
+def filter_proxy_arp_entries(
+    entries: list[dict[str, str]],
+    gateway_ip: str | None = None,
+) -> tuple[list[dict[str, str]], bool]:
+    """Drop Proxy-ARP phantom entries where a gateway/controller MAC answers for many isolated IPs."""
+    if not entries:
+        return [], False
+
+    mac_non_gw_counts: dict[str, int] = {}
+    gateway_mac = ""
+    for e in entries:
+        ip = e.get("ip", "")
+        mac = e.get("mac", "").upper()
+        if not mac:
+            continue
+        if gateway_ip and ip == gateway_ip:
+            gateway_mac = mac
+        else:
+            mac_non_gw_counts[mac] = mac_non_gw_counts.get(mac, 0) + 1
+
+    proxy_macs: set[str] = set()
+    if gateway_mac and mac_non_gw_counts.get(gateway_mac, 0) >= 3:
+        proxy_macs.add(gateway_mac)
+    for mac, count in mac_non_gw_counts.items():
+        if count >= 8:
+            proxy_macs.add(mac)
+
+    if not proxy_macs:
+        return list(entries), False
+
+    filtered = [
+        e
+        for e in entries
+        if (gateway_ip and e.get("ip") == gateway_ip) or e.get("mac", "").upper() not in proxy_macs
+    ]
+    return filtered, True
+
+
 def is_lan_scan_enabled() -> bool:
     """Active LAN port scanning is opt-in (ENABLE_LAN_SCAN=true); passive ARP listing runs by default."""
     return os.getenv("ENABLE_LAN_SCAN", "false").strip().lower() in ("1", "true", "yes")
@@ -1784,17 +1836,26 @@ async def discover_lan_endpoints(active_port_scan: bool | None = None) -> list[d
         except Exception as e:
             logger.debug(f"Subnet sweep error: {e}")
 
-    # Step 2: Read OS ARP table off the event loop
+    # Step 2: Read OS ARP table off the event loop and strip Proxy-ARP phantoms (e.g., campus Wi-Fi isolation)
     arp_entries = await asyncio.to_thread(parse_system_arp_table)
     discovered: list[dict[str, Any]] = []
     seen_ips: set[str] = {local_ip}
 
-    unique_entries: list[dict[str, str]] = []
+    raw_unique_entries: list[dict[str, str]] = []
     for entry in arp_entries:
         ip = entry["ip"]
         if ip not in seen_ips:
             seen_ips.add(ip)
-            unique_entries.append(entry)
+            raw_unique_entries.append(entry)
+
+    unique_entries, proxy_arp_detected = filter_proxy_arp_entries(raw_unique_entries, gateway_ip=gateway_ip)
+    _LAST_SCAN_META["ap_isolation_detected"] = proxy_arp_detected
+    if proxy_arp_detected:
+        logger.info(
+            "Proxy-ARP / AP client isolation detected (%d phantom entries collapsed to %d peer(s)).",
+            len(raw_unique_entries) - len(unique_entries),
+            len(unique_entries),
+        )
 
     probe_targets = unique_entries[:24] if run_active else []
     target_ips = [entry["ip"] for entry in unique_entries]

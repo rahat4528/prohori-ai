@@ -28,6 +28,7 @@ interface ConnectedDevicesModalProps {
   localIp?: string;
   defaultGateway?: string | null;
   subnet?: string;
+  apIsolationDetected?: boolean;
   onRefresh?: () => void;
   onTriggerLanScan?: () => Promise<void> | void;
   onSaveDeviceLabel?: (payload: {
@@ -55,6 +56,7 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
   localIp = "",
   defaultGateway = "",
   subnet = "",
+  apIsolationDetected = false,
   onRefresh,
   onTriggerLanScan,
   onSaveDeviceLabel
@@ -615,6 +617,29 @@ export const ConnectedDevicesModal: React.FC<ConnectedDevicesModalProps> = ({
             </div>
           </button>
         </div>
+
+        {apIsolationDetected && (
+          <div
+            style={{
+              padding: "7px 22px",
+              background: "var(--cream)",
+              borderBottom: "1px solid var(--navy-alpha-15)",
+              fontSize: "12px",
+              fontWeight: 700,
+              color: "var(--navy)",
+              display: "flex",
+              alignItems: "center",
+              gap: "8px"
+            }}
+          >
+            <Info size={14} color="var(--navy)" />
+            <span>
+              {isBn
+                ? "পাবলিক / ক্যাম্পাস ওয়াই-ফাই আইসোলেশন (Proxy ARP) শনাক্ত হয়েছে — রাউটার অন্য ডিভাইসগুলো আড়াল করে রাখে। নিজস্ব হটস্পট ব্যবহার করুন বা অন্য ফোনে নিচের লিংকটি খুলুন।"
+                : "Campus / Public Wi-Fi client isolation (Proxy ARP) detected — access point hides peer devices over Wi-Fi. Use Mobile Hotspot or open the link below on another phone to track it live."}
+            </span>
+          </div>
+        )}
 
         {allUnprobedPassive && onTriggerLanScan && (
           <div

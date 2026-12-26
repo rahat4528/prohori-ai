@@ -20,6 +20,7 @@ from .network_discovery import (
     extract_device_model,
     get_default_gateway_ip,
     get_host_device_info,
+    get_last_scan_meta,
     get_primary_lan_ip,
     is_lan_scan_enabled,
     resolve_known_device_model,
@@ -115,6 +116,7 @@ class ConnectionManager:
         self._bg_tasks: set[asyncio.Task[Any]] = set()
         self._db_ip_intel: dict[str, dict[str, Any]] = {}
         self.custom_labels: dict[str, str] = {}
+        self.ap_isolation_detected: bool = False
         self.max_sessions = max_sessions
         self.offline_session_ttl_sec = offline_session_ttl_sec
 
@@ -211,7 +213,8 @@ class ConnectionManager:
                 "risk_summary": summary["risk_summary"],
                 "local_ip": summary["local_ip"],
                 "default_gateway": summary["default_gateway"],
-                "subnet": summary["subnet"]
+                "subnet": summary["subnet"],
+                "ap_isolation_detected": summary["ap_isolation_detected"],
             })
         except Exception:
             pass
@@ -369,6 +372,7 @@ class ConnectionManager:
                 for ep in endpoints:
                     new_map[ep["ip_address"]] = ep
                 self.lan_devices = new_map
+                self.ap_isolation_detected = bool(get_last_scan_meta().get("ap_isolation_detected", False))
                 self._last_lan_scan = time.time()
                 logger.info(f"LAN discovery complete: {len(self.lan_devices)} network assets identified.")
             except Exception as e:
@@ -508,7 +512,17 @@ class ConnectionManager:
         }
 
         parts = local_ip.split(".")
-        subnet = f"{parts[0]}.{parts[1]}.{parts[2]}.0/24" if len(parts) == 4 else "192.168.1.0/24"
+        gw_parts = gateway.split(".") if gateway else []
+        if len(parts) == 4 and len(gw_parts) == 4 and parts[:3] == gw_parts[:3]:
+            subnet = f"{parts[0]}.{parts[1]}.{parts[2]}.0/24"
+        elif len(parts) == 4 and len(gw_parts) == 4 and parts[:2] == gw_parts[:2]:
+            subnet = f"{parts[0]}.{parts[1]}.0.0/16"
+        elif len(parts) == 4 and len(gw_parts) == 4 and parts[0] == gw_parts[0] == "10":
+            subnet = "10.0.0.0/8 (Campus / Multi-VLAN)"
+        elif len(parts) == 4:
+            subnet = f"{parts[0]}.{parts[1]}.{parts[2]}.0/24"
+        else:
+            subnet = "192.168.1.0/24"
 
         return {
             "devices": devices,
@@ -517,6 +531,7 @@ class ConnectionManager:
             "total_registered": len(devices),
             "risk_summary": risk_summary,
             "lan_active_scan_enabled": is_lan_scan_enabled(),
+            "ap_isolation_detected": self.ap_isolation_detected,
             "local_ip": local_ip,
             "default_gateway": gateway,
             "subnet": subnet,
@@ -532,6 +547,7 @@ class ConnectionManager:
             "total_connected": summary["total_connected_consoles"],
             "total_lan_devices": summary["total_lan_devices"],
             "risk_summary": summary["risk_summary"],
+            "ap_isolation_detected": summary["ap_isolation_detected"],
             "local_ip": summary["local_ip"],
             "default_gateway": summary["default_gateway"],
             "subnet": summary["subnet"]

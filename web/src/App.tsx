@@ -226,6 +226,18 @@ export const App: React.FC = () => {
   const [localIp, setLocalIp] = useState<string>("");
   const [defaultGateway, setDefaultGateway] = useState<string | null>(null);
   const [subnet, setSubnet] = useState<string>("");
+  const [apIsolationDetected, setApIsolationDetected] = useState<boolean>(false);
+
+  const applyDeviceSummary = useCallback((summary: any) => {
+    if (!summary || typeof summary !== "object") return;
+    if (Array.isArray(summary.devices)) setConnectedDevices(summary.devices);
+    if (summary.local_ip) setLocalIp(summary.local_ip);
+    if (summary.default_gateway !== undefined) setDefaultGateway(summary.default_gateway);
+    if (summary.subnet) setSubnet(summary.subnet);
+    if (summary.ap_isolation_detected !== undefined) {
+      setApIsolationDetected(Boolean(summary.ap_isolation_detected));
+    }
+  }, []);
 
   // Authentication & honest demo/offline state tracking
   const [authRequired, setAuthRequired] = useState<boolean>(false);
@@ -311,10 +323,7 @@ export const App: React.FC = () => {
 
       if (devicesRes && devicesRes.ok) {
         const devData = await devicesRes.json();
-        if (devData.devices) setConnectedDevices(devData.devices);
-        if (devData.local_ip) setLocalIp(devData.local_ip);
-        if (devData.default_gateway !== undefined) setDefaultGateway(devData.default_gateway);
-        if (devData.subnet) setSubnet(devData.subnet);
+        applyDeviceSummary(devData);
       }
 
       if (eventsRes.ok) {
@@ -354,7 +363,7 @@ export const App: React.FC = () => {
       console.warn("Could not fetch telemetry from API:", err);
       setBackendOffline(true);
     }
-  }, []);
+  }, [applyDeviceSummary]);
 
   // 2. Establish session check & live WebSocket stream with automatic keepalive heartbeat
   useEffect(() => {
@@ -431,16 +440,8 @@ export const App: React.FC = () => {
           }
           try {
             const data = JSON.parse(event.data);
-            if (data.type === "connection_established") {
-              if (data.devices) setConnectedDevices(data.devices);
-              if (data.local_ip) setLocalIp(data.local_ip);
-              if (data.default_gateway !== undefined) setDefaultGateway(data.default_gateway);
-              if (data.subnet) setSubnet(data.subnet);
-            } else if (data.type === "device_list_update") {
-              if (data.devices) setConnectedDevices(data.devices);
-              if (data.local_ip) setLocalIp(data.local_ip);
-              if (data.default_gateway !== undefined) setDefaultGateway(data.default_gateway);
-              if (data.subnet) setSubnet(data.subnet);
+            if (data.type === "connection_established" || data.type === "device_list_update") {
+              applyDeviceSummary(data);
             } else if (data.type === "new_event" && data.event) {
               setEvents((prev) => [data.event, ...prev.filter((e) => e.id !== data.event.id)]);
               setSelectedEvent(data.event);
@@ -525,7 +526,7 @@ export const App: React.FC = () => {
         } catch {}
       }
     };
-  }, [checkSession, fetchTelemetry, currentDeviceId, authenticated]);
+  }, [checkSession, fetchTelemetry, currentDeviceId, authenticated, applyDeviceSummary]);
 
   // 3. Trigger simulated attack telemetry (real API ingest when connected; explicit labeled preview only when offline)
   const handleTriggerDemo = useCallback(async () => {
@@ -749,11 +750,8 @@ export const App: React.FC = () => {
       throw new Error(`LAN scan returned HTTP ${res.status}`);
     }
     const data = await res.json();
-    if (data.devices) setConnectedDevices(data.devices);
-    if (data.local_ip) setLocalIp(data.local_ip);
-    if (data.default_gateway !== undefined) setDefaultGateway(data.default_gateway);
-    if (data.subnet) setSubnet(data.subnet);
-  }, []);
+    applyDeviceSummary(data);
+  }, [applyDeviceSummary]);
 
   const handleSaveDeviceLabel = useCallback(
     async (payload: { mac_address?: string; ip_address?: string; label: string }) => {
@@ -776,12 +774,9 @@ export const App: React.FC = () => {
         throw new Error(msg);
       }
       const data = await res.json();
-      if (data.devices) setConnectedDevices(data.devices);
-      if (data.local_ip) setLocalIp(data.local_ip);
-      if (data.default_gateway !== undefined) setDefaultGateway(data.default_gateway);
-      if (data.subnet) setSubnet(data.subnet);
+      applyDeviceSummary(data);
     },
-    []
+    [applyDeviceSummary]
   );
 
   const handleSignOut = async () => {
@@ -1208,14 +1203,12 @@ export const App: React.FC = () => {
             localIp={localIp}
             defaultGateway={defaultGateway ?? undefined}
             subnet={subnet}
+            apIsolationDetected={apIsolationDetected}
             onRefresh={() => {
               fetch(`${API_BASE}/devices`, { credentials: "include" })
                 .then((r) => (r.ok ? r.json() : null))
                 .then((d) => {
-                  if (d?.devices) setConnectedDevices(d.devices);
-                  if (d?.local_ip) setLocalIp(d.local_ip);
-                  if (d?.default_gateway !== undefined) setDefaultGateway(d.default_gateway);
-                  if (d?.subnet) setSubnet(d.subnet);
+                  applyDeviceSummary(d);
                 })
                 .catch(() => {});
             }}

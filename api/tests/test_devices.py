@@ -485,3 +485,31 @@ def test_real_device_model_resolution_client_hints_and_mdns(monkeypatch):
     unified = mgr.get_unified_devices()
     assert unified[0]["device_model"] == "HP EliteBook 845 G7 Notebook PC"
     assert unified[0]["device_name"] == "HP EliteBook 845 G7 Notebook PC (Chrome)"
+
+
+
+def test_proxy_arp_filter_and_enterprise_ap_oui():
+    """Verify Proxy-ARP gateway MAC clones are collapsed cleanly without dropping genuine home LAN peers."""
+    from app.network_discovery import filter_proxy_arp_entries, resolve_mac_vendor_and_type
+
+    assert resolve_mac_vendor_and_type("E0-55-3D-10-DB-FC", is_gateway=True) == ("Cisco Meraki", "router")
+
+    # Home Wi-Fi: distinct MACs per device must all be kept
+    home_entries = [
+        {"ip": "192.168.0.1", "mac": "D8-32-14-11-FC-F0", "type": "dynamic"},
+        {"ip": "192.168.0.100", "mac": "50-0F-F5-03-9A-F8", "type": "dynamic"},
+        {"ip": "192.168.0.101", "mac": "1A-C4-85-6F-7B-C5", "type": "dynamic"},
+    ]
+    kept_home, home_isolated = filter_proxy_arp_entries(home_entries, gateway_ip="192.168.0.1")
+    assert len(kept_home) == 3
+    assert home_isolated is False
+
+    # Campus / Enterprise Proxy-ARP: 254 IPs answering with the exact same gateway MAC must collapse to gateway only
+    campus_entries = [{"ip": "10.128.128.128", "mac": "E0-55-3D-10-DB-FC", "type": "dynamic"}]
+    campus_entries.extend(
+        {"ip": f"10.124.102.{i}", "mac": "E0-55-3D-10-DB-FC", "type": "dynamic"}
+        for i in range(1, 255)
+    )
+    kept_campus, campus_isolated = filter_proxy_arp_entries(campus_entries, gateway_ip="10.128.128.128")
+    assert campus_isolated is True
+    assert kept_campus == [{"ip": "10.128.128.128", "mac": "E0-55-3D-10-DB-FC", "type": "dynamic"}]
